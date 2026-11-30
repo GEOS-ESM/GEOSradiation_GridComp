@@ -1,10 +1,6 @@
 # GEOS_SatsimGridComp MAPL3 porting plan
 
-Status (2026-10-22): in progress on `feature/pchakrab/port-satsim-to-mapl3`.
-Steps 1-11 and 13 are done (step 4 by removing the masked exports).
-SatSim is built as a RADIATION child (behind `USE_SATSIM`) and compiles;
-it has not been run. Open: step 12 (the `satsim-sa` regression).
-Step 14 (SatSim writes into its radius imports) DONE 2026-10-26.
+Status (2026-11-30): merged to `release/MAPL-v3` in #112 (13f8eb8, 2026-10-27). Steps 1-14 are done (step 4 by removing the masked exports). SatSim is built as a RADIATION child (added when the sum of the `USE_SATSIM*` flags is positive, `get_use_satsim` in `GEOS_RadiationGridComp.F90`), and the `satsim-sa` and `radiation` regression cases run it, ISCCP only (`regression/cases.txt`).
 
 This plan follows the IRRAD/Solar ports (see
 `../GEOSirrad_GridComp/mapl3-porting-notes.md` for the MAPL3 API
@@ -56,7 +52,7 @@ spelled out below; everything else is "do what Solar did".
   ungridded_dims)`, `ESMFL_BundleGetPointerToData(BUNDLE, mask_name,
   ptr_mask)`, sets export to `MAPL_UNDEF` where `ptr_mask ==
   MAPL_UNDEF` (2D, 2D+ungridded and 3D cases). Note the `nullify`
-  inside the ungridded loop at L4931-4932 looks like an existing bug.
+  inside the ungridded loop at L4930-4931 looks like an existing bug.
 - Macro counts: `VERIFY_` 536, `RETURN_` 5, `__RC__`/`__STAT__` used,
   `MAPL_UNDEF` 74, `MAPL_Am_I_Root` 4, `DEBUG_GC=.FALSE.` debug prints.
 - The COSP/quickbeam/icarus/MISR/MODIS numerical sources
@@ -212,29 +208,11 @@ spelled out below; everything else is "do what Solar did".
      deleted, along with the `SatSim_State` private state (type,
      `PRIVATE_STATE`, `_SET/_GET_NAMED_PRIVATE_STATE` in `SetServices`),
      which held only the mask table. A note in `SetServices` points to
-     commit `0a0936c` (last version with the code, commented out) and to
+     commit `0a0936c` (last version with the code, commented out; on the PR #112 branch only, not reachable from `release/MAPL-v3`, since #112 was squash-merged) and to
      `release/MAPL-v3` at `7862c74` (the live MAPL2 version).
-   - `MAPL_UNDEF` changed value: MAPL2 `1.0e15`
-     (`base/Base/Base_Base.F90:78`), MAPL3 `-huge(1.)`
-     (`utils/Constants/InternalConstants.F90:18-19`). (MAPL2's `+huge`
-     was `MAPL_UNDEFINED_REAL`, a different constant.) The masking test
-     `ptr_mask == MAPL_UNDEF` is commented out with the masked exports.
-     The radius defaults in `SIM_DRIVER` (~L540-557, `where (RDFL ==
-     ...) RDFL = 14.e-6` and the same for `RDFI`, `RDFR`, `RDFS`,
-     `RDFG`) key on the undef value of the radius imports, which come
-     from MAPL2-era data holding `1e15` (Solar step 18). With
-     `MAPL_UNDEF` they never matched. DONE 2026-10-22: they now test
-     against a module parameter `MAPL2_UNDEF = 1.0e15`, as IRRAD does
-     (`GEOS_IrradGridComp.F90:159`, ~L1021-1025). Every other live
-     `MAPL_UNDEF` (the `#ifdef USE_MAPL_UNDEF` blocks that turn COSP's
-     `R_UNDEF` and out-of-range values into undef, ~L882-983, and the
-     radar mean, ~L1419-1430) is now `MAPL2_UNDEF` too, so SatSim's
-     exports carry `1e15` as in MAPL2, like IRRAD's. The radar test at
-     ~L1419 depends on ~L970 writing the same constant; both changed
-     together. The commented-out masked-export code still says
-     `MAPL_UNDEF` (ORBIT's mask would be MAPL3).
+   - `MAPL_UNDEF` changed value: MAPL2 `1.0e15` (`base/Base/Base_Base.F90:81`), MAPL3 `-huge(1.)` (`utils/Constants/InternalConstants.F90:18-19`). (MAPL2's `+huge` was `MAPL_UNDEFINED_REAL`, a different constant.) The masking test `ptr_mask == MAPL_UNDEF` was removed with the masked exports (2026-10-26); a port must use ORBIT's MAPL3 undef value. The radius defaults in `SIM_DRIVER` (the `where (RDF*_LOCAL == MAPL2_UNDEF)` block after the import copies, e.g. `RDFL = 14.e-6`, and the same for `RDFI`, `RDFR`, `RDFS`, `RDFG`) key on the undef value of the radius imports, which come from MAPL2-era data holding `1e15` (Solar step 18). With `MAPL_UNDEF` they never matched. DONE 2026-10-22: they now test against a module parameter `MAPL2_UNDEF = 1.0e15`, as IRRAD does (`GEOS_IrradGridComp.F90:159`, ~L1021-1025). Every other live `MAPL_UNDEF` (the `#ifdef USE_MAPL_UNDEF` blocks in `SIM_DRIVER` that turn COSP's `R_UNDEF` and out-of-range values into undef, and the `radar_ze_tot_mask` radar mean) is now `MAPL2_UNDEF` too, so SatSim's exports carry `1e15` as in MAPL2, like IRRAD's. The radar-mean test depends on the `USE_MAPL_UNDEF` block writing the same constant; both changed together.
 
-5. **Private state** DONE 2026-10-01.
+5. **Private state** DONE 2026-10-01. SUPERSEDED 2026-10-26: the private state was removed with the masked exports (step 4); the entries below are history.
    - Kept the private state (the mask table is parsed once in
      `SetServices`; re-reading HConfig in `Run` would duplicate the
      parse for no gain) but dropped the hand-rolled `SatSim_Wrap`
@@ -272,9 +250,7 @@ spelled out below; everything else is "do what Solar did".
      (`MAPL_OrbGridCompMod.F90` L338-345) and reproduces the MAPL2
      `dateline == 'CF'` branch without string parsing. Removed the
      `GRIDNAME`/`imchar`/`dateline`/`nn` locals.
-   - Removed the `MAPL_GetObjectFromGC(GC, MAPL, ...)` call and the
-     `type(MAPL_MetaComp), pointer :: MAPL` local from `SIM_DRIVER`;
-     the two in `SetServices`/`Run` stay until steps 4 and 7.
+   - Removed the `MAPL_GetObjectFromGC(GC, MAPL, ...)` call and the `type(MAPL_MetaComp), pointer :: MAPL` local from `SIM_DRIVER`; the two in `SetServices`/`Run` stayed until steps 4 and 7 (resolved: no `MAPL_GetObjectFromGC` or `MAPL_MetaComp` is left in the file).
 
 7. **`Run` plumbing** DONE 2026-10-01.
    - Dropped the `MAPL_MetaComp`/`MAPL_GetObjectFromGC`/`MAPL_Get` block
@@ -300,11 +276,7 @@ spelled out below; everything else is "do what Solar did".
    - Removed `DEBUG_GC` and the `MAPL_AM_I_Root() .and. DEBUG_GC`
      `write(*,*)` block around the `COSP` call. The flag was
      hard-wired to `.false.`, so the prints were dead code.
-   - Carry-over: the masked-export loop at the end of `SIM_DRIVER` still
-     needs the MAPL2 generic state to introspect registered export specs
-     (`MAPL_Get(STATE, ExportSpec=...)`), so a scoped
-     `MAPL_GetObjectFromGC` was added there with a `TODO (step 4)`
-     comment. Step 4 removes it along with the one in `SetServices`.
+   - Carry-over: the masked-export loop at the end of `SIM_DRIVER` still needed the MAPL2 generic state to introspect registered export specs (`MAPL_Get(STATE, ExportSpec=...)`), so a scoped `MAPL_GetObjectFromGC` was added there with a `TODO (step 4)` comment. Resolved: removed with the masked exports (step 4, 2026-10-22/26).
 
 8. **Edge remaps** - `PLE`/`ZLE` are `VLOC=E`; MAPL3 pointers are
    1-based but `SIM_DRIVER` indexes `PLE(:,:,0:LM)` and declares
@@ -327,7 +299,7 @@ spelled out below; everything else is "do what Solar did".
      `Irrad_DeclarePointer___.h`); Solar step 11's correction is right,
      IRRAD's "fixed at the ACG root" note is out of date. The scratch
      pointer is what makes the remap legal.
-   - Not compiled yet (step 11).
+   - Compiled 2026-10-22 (step 11); exercised by `satsim-sa` and `radiation`.
 
 9. **Entry-point signatures** DONE 2026-10-01.
    - `SetServices(GC, RC)` now takes a plain `type(ESMF_GridComp) :: GC`
@@ -373,7 +345,7 @@ spelled out below; everything else is "do what Solar did".
         satsimSetServices, "satsim.yaml", _RC)`. The flags only need to
         be set once, in the parent's config: MAPL3 merges the parent's
         non-`mapl:` keys into the child's config, with the child's value
-        winning if both define a key (`add_child_by_spec.F90:38`,
+        winning if both define a key (`add_child_by_spec.F90`, its `merge_hconfig` call,
         `merge_hconfig` in `HConfigUtilities.F90:24-59`), so SATSIM sees
         the same `USE_SATSIM*` values.
       - One thing to watch: when parent and child both define a key, the
@@ -403,10 +375,7 @@ spelled out below; everything else is "do what Solar did".
       `HISTORY*.rc.tmpl` templates request them, and MAPL3 propagates
       child exports under the child's name. The plan's "re-export the
       224+ exports" was wrong.
-    - `satsim.yaml` (`SATSIM_DT`, `USE_SATSIM_*`, `SATSIM_NCOLUMNS`) only
-      exists where a run needs it; first one in step 12. `SATORB` and
-      `Masked_Exports` are not needed while masked exports are disabled
-      (step 4).
+    - `satsim.yaml` (`SATSIM_DT`; the `USE_SATSIM*` flags go in the parent's config, see the 2026-10-26 entry below) only exists where a run needs it; first one in step 12. `SATORB` and `Masked_Exports` are not needed while masked exports are disabled (step 4).
     - Decided 2026-10-22: SatSim's import metadata is kept as in MAPL2,
       NOT aligned with IRRAD/Solar. It differs for 15 shared imports
       (13 standard names, 4 units), e.g. `PLE` `Edge_pressures` vs
@@ -425,7 +394,7 @@ spelled out below; everything else is "do what Solar did".
       `FROCEAN` with SatSim's, each connected to RADIATION. `MCOSZ`
       comes from Solar. As expected above, SatSim's shared imports log
       standard-name warnings (`StandardNameAspect.F90:150-163`,
-      permissive is the default, `FieldDictionaryConfig.F90:92`), and
+      permissive is the default, `FieldDictionaryConfig.F90` `new_default`), and
       `QV`/`QL`/`QI` get a `kg kg-1` -> `1` units conversion
       (`UnitsAspect.F90:89-91`) that leaves the values unchanged: all
       18 provider-fed imports in SatSim's checkpoint equal the input.
@@ -435,9 +404,7 @@ spelled out below; everything else is "do what Solar did".
 
 11. **Compile with ifx** and fix fallout. Only the GridComp should
     break; the fixed-form COSP `.f` sources are untouched.
-    - DONE 2026-10-22: the build with SatSim wired in (step 10) succeeded
-      with no code changes needed (built by the user). Not run yet
-      (step 12).
+    - DONE 2026-10-22: the build with SatSim wired in (step 10) succeeded with no code changes needed (built by the user). Run since #112 by `satsim-sa` and `radiation` (step 12).
 
 12. **Standalone regression `regression/satsim-sa`** - clone
     `irrad-sa` (`cap_*.yaml`, `mapl.yaml`, `root.yaml`, `data-*.yaml`
@@ -459,34 +426,11 @@ spelled out below; everything else is "do what Solar did".
       `cmpchk.py` should still treat undef cells as equal.
     - Hand runs need `LD_LIBRARY_PATH` set to the install `lib`, and
       `cap_restart.yaml` reset before each run (Solar step 18).
-    - DONE 2026-10-22 - case files in `../regression/satsim-sa/`, after
-      `solar-sa` (not run yet, no baseline yet, not in `cases.txt`):
-      - `mapl.yaml`, `cap_driver.yaml` (PT20M), `cap_gridcomp.yaml`,
-        `cap_restart.yaml` (2000-04-14T22:00) copied from `solar-sa`; the
-        baseline must be captured at the matching time.
-      - `root.yaml`: C12L181 geometry, with the current vertical-grid
-        schema (`grid_type: model`, `fields: {pressure: PLE}`, as in
-        `GEOSphysics_GridComp/regression/radiation+gocart`. MAPL no
-        longer reads the old `class: model`/`field_edge` form; on
-        2026-10-22 `irrad-sa`, `solar-sa` and FV's `dyn-sa`/`adv-dyn`
-        were converted too, and all regression tests pass); children
-        `DataForSatsim` (configurable gridcomp) and `SATSIM`
-        (`libGEOSradiation_GridComp.so`, `satsim_setservices_`); one
-        connection per import from `DataForSatsim`'s internal state. In
-        the full model `MCOSZ` comes from SOLAR; here the provider has
-        it too.
-      - `data-for-satsim.yaml`: the 19 imports as restarted internals,
-        with SatSim's own units and standard names (step 10 decision),
-        so they match the MAPL2 baseline's import metadata. Its restart
-        (`checkpoints/2000-04-14T22:00:00/DataForSatsim_internal.nc`)
-        comes from the MAPL2 SATSIM import state before the run.
-      - `satsim.yaml`: `SATSIM_DT: 1200`, `USE_SATSIM: 0`,
-        `USE_SATSIM_ISCCP: 1` (ISCCP only; the MAPL2 capture run cannot
-        use `USE_SATSIM: 1`), other per-simulator flags 0,
-        `SATSIM_NCOLUMNS` and `SATSIM_POINTS_PER_ITERATION` left at their
-        defaults (30 at C12, -999); `activate_all_exports: true`, import
-        and export checkpoints (SatSim has no internal state). The MAPL2
-        capture must use the same values.
+    - DONE 2026-10-22 - case files in `../regression/satsim-sa/`, after `solar-sa`; run, baselined and added to `cases.txt` by #112 (2026-10-27). Current case files:
+      - `mapl.yaml`, `cap_driver.yaml` (PT20M) and `cap_restart.yaml` (2000-04-14T22:00) as in `solar-sa`; the baseline must be captured at the matching time. `cap_gridcomp.yaml` also runs History (`history.yaml`), and `logging.yaml` quiets MAPL logging (856688c).
+      - `root.yaml`: C12L181 geometry, with the current vertical-grid schema (`grid_type: model`, `fields: {pressure: PLE}`, as in `radiation+gocart` on GEOSgcm_GridComp branch `feature/pchakrab/radiation-gocart-regression`, not merged. MAPL no longer reads the old `class: model`/`field_edge` form; on 2026-10-22 `irrad-sa`, `solar-sa` and FV's `dyn-sa`/`adv-dyn` were converted too, and all regression tests pass); children `DataForSatsim` (configurable gridcomp) and a stand-in `RADIATION` (configurable gridcomp, `radiation.yaml`, with SATSIM as its only child, `libGEOSradiation_GridComp`, `satsim_setservices_`); one connection per import from `DataForSatsim`'s export state to `RADIATION`, with no `src_intent` (1aa3a7f, 2026-11-12; before that, from `DataForSatsim`'s internal state to SATSIM). In the full model `MCOSZ` comes from SOLAR; here the provider has it too.
+      - `data-for-satsim.yaml`: the 19 imports as restarted internals, with SatSim's own units and standard names (step 10 decision), so they match the MAPL2 baseline's import metadata, each re-exported to `DataForSatsim`'s export state by a `<self>` connection (1aa3a7f, 2026-11-12). Its restart (`checkpoints/2000-04-14T22:00:00/DataForSatsim_internal.nc`) comes from the MAPL2 SATSIM import state before the run.
+      - `satsim.yaml`: `SATSIM_DT: 1200`, `SATSIM_NCOLUMNS` and `SATSIM_POINTS_PER_ITERATION` left at their defaults (30 at C12, -999), import and export checkpoints (SatSim has no internal state). The `USE_SATSIM*` flags are in `radiation.yaml`: `USE_SATSIM: 0`, `USE_SATSIM_ISCCP: 1` (ISCCP only; the MAPL2 capture run cannot use `USE_SATSIM: 1`), other per-simulator flags 0. Exports are activated by `history.yaml` (collection `geosgcm_satsim`, 56 fields, a time spec that never writes), not `activate_all_exports`; the capture's ungridded `geosgcm_satsim_ungrd` collection (`CLISCCP1-7`, `ISCCP1-7`) is left out until MAPL3 History supports ungridded dims (`TODO` in `history.yaml`). The MAPL2 capture must use the same values.
       - MAPL2 `HISTORY.rc` may request only the exports MAPL2 fills with
         ISCCP alone: the 69 ISCCP exports and `SGFCLD` (70 of 222). Each
         simulator's local arrays are copied out of COSP only inside that
@@ -503,26 +447,9 @@ spelled out below; everything else is "do what Solar did".
         same 3rd-dim size, ungridded dims included (MAPL
         `base/MAPL_VerticalMethods.F90:666-669,713-724,752`, "have mixed
         level/edge"), so ungridded fields go in their own collection.
-      - OPEN - the MAPL3 port has the same ungated export assignments,
-        and `activate_all_exports: true` allocates every export, so with
-        ISCCP alone 107 exports are computed from never-initialized work
-        arrays: `LIDARPTOT`/`LIDARTAUTOT` (`lidar_beta_tot`,
-        `lidar_tau_tot`), the 34 MISR and the 71 MODIS exports. The
-        "zero out exports" block (`GEOS_SatsimGridComp.F90:717-734`)
-        covers only the ISCCP, `frac_out`, radar and other lidar arrays.
-        A Debug build (`-init=snan,arrays -fpe0`,
-        `@cmake/compiler/flags/IntelLLVM_Fortran.cmake:187`) traps at
-        `LIDARPTOT` (L1399) as MAPL2 did; a Release build writes
-        garbage, which breaks `run_case`'s whole-file
-        `nccmp -dmfgsB --nans-are-equal`
-        (`@cmake/esma_support/esma_regression_run_helpers.cmake:92-121`).
-        `cmpchk.py` itself is unaffected: it compares only variables
-        present in both files.
-      - `cmpchk.py`: Solar's, for the `import` and `export` states of
-        `SATSIM`, against `~/input/satsim/C12L181/after/new-style`.
-    - DONE 2026-10-22 - added the external `Satsim_SetServices(gc, rc)`
-      wrapper after `end module`, as Solar step 13, so the standalone can
-      load SatSim by symbol (`satsim_setservices_`). Not compiled yet.
+      - RESOLVED (#112) - the MAPL3 port has the same ungated export assignments; with `activate_all_exports: true` (every export allocated) and ISCCP alone, 107 exports were computed from never-initialized work arrays: `LIDARPTOT`/`LIDARTAUTOT` (`lidar_beta_tot`, `lidar_tau_tot`), the 34 MISR and the 71 MODIS exports. The "zero out exports" block in `SIM_DRIVER` covers only the ISCCP, `frac_out`, radar and other lidar arrays. A Debug build (`-init=snan,arrays -fpe0`, `@cmake/compiler/flags/IntelLLVM_Fortran.cmake:187`) traps at the `LIDARPTOT` assignment as MAPL2 did; a Release build writes garbage, which breaks `run_case`'s whole-file `nccmp -dmfgsB --nans-are-equal` (`@cmake/esma_support/esma_regression_run_helpers.cmake:92-121`). `cmpchk.py` itself is unaffected: it compares only variables present in both files. Resolution: exports are activated through `history.yaml` with the MAPL2 capture's 56 ISCCP-only fields, so the lidar/MISR/MODIS exports are not allocated; the ungated assignments remain and would read uninitialized arrays if those exports were requested with ISCCP alone.
+      - `cmpchk.py`: Solar's, for the `import` and `export` states of `SATSIM`, against `~/input/radiation/C12L181/after/new-style`.
+    - DONE 2026-10-22 - added the external `Satsim_SetServices(gc, rc)` wrapper after `end module`, as Solar step 13, so the standalone can load SatSim by symbol (`satsim_setservices_`). Compiled and used by both cases.
     - No ExtData needed: `gettau` only uses constants, and the COSP file
       reads (`icarus.f` debug output, `geos5_read.f90`) are not on the
       driver's path.
@@ -553,14 +480,12 @@ spelled out below; everything else is "do what Solar did".
       `do j = 1, ungridded_dims(1)` loop): moved the two `nullify`
       calls out of the loop, matching the other branches. Done now
       rather than "once a test covers it" - the regression test is
-      still step 12, so this one is reviewed-by-inspection.
+      still step 12, so this one is reviewed-by-inspection. (Moot since 2026-10-26: the masking pass was removed, step 4.)
     - Left alone deliberately: `DEBUG_GC` and the live `write(*,*)`
       debug prints (step 7 removes those) and the `! deallocate stuff`
       section comment.
     - Not recompiled at the time (step 11 was still open then).
-    - 2026-10-22 follow-up (after the audit). Builds, and all
-      regression tests pass. SatSim itself has not been run
-      (`satsim-sa` is not a regression case yet, step 12):
+    - 2026-10-22 follow-up (after the audit). Builds, and all regression tests pass. SatSim itself had not been run then (`satsim-sa` was not yet a regression case; run since #112 by `satsim-sa` and `radiation`, step 12):
       - `#include "MAPL_Generic.h"` -> `"MAPL.h"`, as IRRAD/RADIATION.
         `MAPL_Generic.h` is only `#include "MAPL.h"`
         (`@MAPL/include/MAPL_Generic.h:1`), so no behavior change.
@@ -569,8 +494,7 @@ spelled out below; everything else is "do what Solar did".
         separate line-by-line search: `DIMS` (`SetServices`); `name`,
         `frac_ls`, `l`, `scops_debug`, `idebug`, `idebugcol`,
         `TAUDIAG`, `TAUSWICE`, `TAUSWLIQ`, `EMISS2D` (`SIM_DRIVER`).
-        The `SatSim_State` components were left alone (private state
-        kept on purpose, step 5).
+        The `SatSim_State` components were left alone (private state kept on purpose, step 5; the private state was later removed, 2026-10-26, step 4).
       - `_RC` on the one call that takes `rc` and lacked it:
         `alarm_ringing = ESMF_AlarmIsRinging(satsim_alarm, _RC)` before
         the early return in `Run`, as IRRAD does
@@ -580,14 +504,14 @@ spelled out below; everything else is "do what Solar did".
         `MAPL_UngriddedDim` (pure) takes no `rc`.
       - `Initialize` stays registered without `phase_name`: MAPL runs
         the user Initialize by the default name `GENERIC::INIT_USER`
-        (`initialize_user.F90:21`), and `run_custom` skips a phase it
+        (`initialize_user.F90`, `PHASE_NAME`), and `run_custom` skips a phase it
         can't find without error (`_RETURN_UNLESS(found)`), so a custom
         name would silently disable it. All other ports do the same.
 
 14. **SatSim writes into its radius imports** - DONE 2026-10-26 (found
     in the 2026-10-22 audit; the original notes follow, then the
     resolution).
-    - `SIM_DRIVER` (~L543-557) assigns to the import pointers
+    - `SIM_DRIVER` (the radius-defaults block) assigned to the import pointers
       themselves: `where (RDFI == MAPL2_UNDEF) RDFI = 36.e-6`, and the
       same for `RDFL`, `RDFR`, `RDFS`, `RDFG` (imports `RI`, `RL`,
       `RR`, `RS`, `RG`). Unchanged from MAPL2.
@@ -629,24 +553,21 @@ spelled out below; everything else is "do what Solar did".
         IRRAD's and Solar's `RI`/`RL` hold `1e15` while SatSim's import
         holds the defaults. Reported for MAPL2 as
         [#111](https://github.com/GEOS-ESM/GEOSradiation_GridComp/issues/111).
-      - Fix: `SIM_DRIVER` copies the five imports into locals
-        `RDFI_LOCAL` ... `RDFG_LOCAL` (declared ~L314-316) and applies
-        the defaults to those (~L538-558). `REFF` (~L561-564) and the
-        `RDF*COSP` arrays (~L699-703) read the locals. The imports are
-        now only read.
+      - Fix: `SIM_DRIVER` copies the five imports into locals `RDFI_LOCAL` ... `RDFG_LOCAL` (declared in `SIM_DRIVER`) and applies the defaults to those (the defaults block after the import copies). `REFF(:, :, :, 1:4)` and the `RDF*COSP` reshapes read the locals. The imports are now only read.
       - Effect: exports unchanged (bit-for-bit in `satsim-sa`). The
         SatSim import checkpoint now keeps `1e15` in the radii, so it
         no longer matches the MAPL2 capture's SatSim import in
         `RI`/`RL`, and `cmpchk.py` reports ~1e15 differences there
         (it treats only NaN, `+-huge` and `_FillValue` as undef).
       - Regression data (`~/regression-data`, 2026-10-26; `/ford1` not
-        updated yet): `satsim-sa/checkpoints/last/SATSIM_import.nc`
+        updated yet then; updated by 2026-11-18): `satsim-sa/checkpoints/last/SATSIM_import.nc`
         replaced (the old one differed only in `RI`/`RL`).
         `radiation/checkpoints/last` gained `SATSIM_import.nc` and
         `SATSIM_export.nc`, from a hand run that matched all eight
         existing files. The `radiation` SatSim export and import are
         identical to `satsim-sa`'s, including `MCOSZ`, which comes from
         Solar there.
+      - 2026-11-30: in `~/regression-data`, the `radiation` case's two restart internals, `checkpoints/2000-04-14T22:00:00/IRRAD_internal.nc` and `SOLAR_internal.nc`, are relative symlinks to the `irrad-sa` and `solar-sa` copies. Every other file is a real file: `DataForRadiation_internal.nc` and all of `checkpoints/last/` (`IRRAD_export`, `IRRAD_internal`, `RADIATION_export`, `SATSIM_export`, `SATSIM_import`, `SOLAR_export`, `SOLAR_import`, `SOLAR_internal`). The case has no `IRRAD_import.nc`.
 
 Effort concentrates in steps 2 (mechanical but ~2300 lines), 4 (needs a
 MAPL3 design decision for dynamic export cloning) and 12 (test data and

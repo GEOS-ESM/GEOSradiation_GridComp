@@ -1,13 +1,6 @@
 # GEOS_RadiationGridComp MAPL3 porting notes
 
-Status as of this session: `GEOS_RadiationGridComp.F90` (the composite
-container that used to own SOLAR + IRRAD + SATSIM children) has been ported
-to MAPL3, wired to **both IRRAD and SOLAR** (see "SOLAR wiring" section
-below, added once `GEOSsolar_GridComp`'s own MAPL3 port reached its step
-14/15). SATSIM is ported too and is a third child when `USE_SATSIM`
-is non-zero (`SetServices` ~L63-73, run after SOLAR in `Run` ~L244-247;
-`GEOSsatsim_GridComp` is back in `CMakeLists.txt`'s `alldirs`). See
-`GEOSsatsim_GridComp/mapl3-porting-notes.md` step 10.
+Status (2026-11-30): `GEOS_RadiationGridComp.F90` (the composite container that owns the SOLAR, IRRAD and SATSIM children) is ported to MAPL3 and in `release/MAPL-v3`, wired to **both IRRAD and SOLAR** (see "SOLAR wiring" section below, added once `GEOSsolar_GridComp`'s own MAPL3 port reached its step 14/15). SATSIM is ported too and is a third child when the sum of the `USE_SATSIM*` flags is positive (`get_use_satsim`; added in `SetServices`, run after SOLAR in `Run`; `GEOSsatsim_GridComp` is back in `CMakeLists.txt`'s `alldirs`). See `GEOSsatsim_GridComp/mapl3-porting-notes.md` step 10. The composite runs in the `radiation` regression case (`regression/cases.txt`).
 
 ## SOLAR wiring (added once GEOSsolar_GridComp's own port reached step 14/15)
 The "Scope decision: LW-only for now" section right below describes the
@@ -53,17 +46,8 @@ flux can't be correctly computed yet:
     9c9a00f:GEOS_RadiationGridComp.F90`). MAPL2 promoted 21 SOLAR
     exports (`CHILD_ID = SOL`) and 2 IRRAD exports (`CHILD_ID = IRR`:
     `LWS`, `LWS0`); none from SATSIM.
-    - SOLAR: all 21 are re-exported (`GEOS_RadiationGridComp.F90`
-      ~L92-118; `DROBIO`/`DFOBIO` only when `USE_OCEANOBIOGEOCHEM` is
-      set, as in MAPL2).
-    - IRRAD: `LWS` and `LWS0` were missing; re-exported 2026-10-22
-      with `MAPL_GridCompReexport(gc, src_comp="IRRAD", ...)` right
-      after the IRRAD connection (same call SuperDyn uses for DYN's
-      exports, `GEOS_SuperdynGridComp.F90` ~L113-136). Both are
-      unconditional IRRAD exports (`Irrad_StateSpecs.rc`, empty
-      `COND`), as in MAPL2. The (still MAPL2)
-      `GEOS_PhysicsGridComp.F90` connects RADIATION's `LWS0` to
-      SURFACE's `LWDNSRF` (~L1656-1661).
+    - SOLAR: all 21 are re-exported (the `MAPL_GridCompReexport` calls after the SOLAR connection in `SetServices`; `DROBIO`/`DFOBIO` only when `USE_OCEANOBIOGEOCHEM` is set, as in MAPL2).
+    - IRRAD: `LWS` and `LWS0` were missing; re-exported 2026-10-22 with `MAPL_GridCompReexport(gc, src_comp="IRRAD", ...)` right after the IRRAD connection (same call SuperDyn uses for DYN's exports, `GEOS_SuperdynGridComp.F90` `SetServices`). Both are unconditional IRRAD exports (`Irrad_StateSpecs.rc`, empty `COND`), as in MAPL2. The (still MAPL2) `GEOS_PhysicsGridComp.F90` connects RADIATION's `LWS0` to SURFACE's `LWDNSRF` (`MAPL_AddConnectivity` in `SetServices`).
 
 ## Key MAPL3 patterns/discoveries (verified against MAPL source, not guessed)
 
@@ -80,19 +64,7 @@ flux can't be correctly computed yet:
   (`mapl_UserSetServices_mod::new_ProcSetServices`) that strictly checks
   attribute-for-attribute against `I_SetServices`. Always declare `rc`
   non-optional on `SetServices`/`Initialize`/`Run`.)
-- **Adding a child with no child-specific config**: `MAPL_GridCompAddChild`
-  always needs an `hconfig` (or `hconfig_file`) argument in its public
-  overloads. Every real ported GridComp in this repo supplies a `.yaml`
-  file (e.g. SuperdynGridComp's `dyn.yaml`). For a child that needs no
-  config of its own, an inline empty hconfig avoids adding a placeholder
-  file: `hconfig = ESMF_HConfigCreate(content='{}', _RC)` then
-  `call MAPL_GridCompAddChild(gc, "IRRAD", irradSetServices, hconfig, _RC)`
-  then `call ESMF_HConfigDestroy(hconfig, _RC)`. (There IS a lower-level
-  hconfig-free path via `mapl_ChildSpec_mod`/`mapl_UserSetServices_mod`,
-  but those are used-but-not-re-exported in
-  `src/Shared/@MAPL/superstructure/generic/API.F90` - i.e. deliberately not
-  part of the public `use MAPL` surface. Don't reach around the umbrella
-  module for this; use the inline-hconfig approach instead.)
+- **Adding a child with no child-specific config**: `MAPL_GridCompAddChild` always needs an `hconfig` (or `hconfig_file`) argument in its public overloads. Every real ported GridComp in this repo supplies a `.yaml` file (e.g. SuperdynGridComp's `dyn.yaml`). For a child that needs no config of its own, an inline empty hconfig avoids adding a placeholder file: `hconfig = ESMF_HConfigCreate(content='{}', _RC)` then `call MAPL_GridCompAddChild(gc, "IRRAD", irradSetServices, hconfig, _RC)` then `call ESMF_HConfigDestroy(hconfig, _RC)`. (There IS a lower-level hconfig-free path via `mapl_ChildSpec_mod`, but `ChildSpec` is used-but-not-re-exported in `src/Shared/@MAPL/superstructure/generic/API.F90` - i.e. deliberately not part of the public `use MAPL` surface; `UserSetServices`/`ProcSetServices` are public there. Don't reach around the umbrella module for this; use the inline-hconfig approach instead.) RADIATION itself now passes config files: `irrad.yaml`, `solar.yaml`, `satsim.yaml`.
 - **Parent Run reading a child's export state** (old MAPL2 pattern:
   `MAPL_Get(MAPL, GEX=GEX, ...)` + `MAPL_GetPointer(GEX(child), ..., 
   alloc=.TRUE.)`) has **no direct MAPL3 replacement** - nothing in this
@@ -169,22 +141,17 @@ mandatory (no `COND`) - `PLEINST` has no conditional gating and
 `SetServices` - so no `associated()` guard needed before remapping,
 same reasoning as `Run`'s Edge remap block in `GEOS_IrradGridComp.F90`.
 
+Since SOLAR was wired in, 9 imports are `VLOC=E` (also `FSW`, `FSC`, `FSWNA`, `FSCNA` from SOLAR) and all 9 are remapped the same way in `Run` (local pointers `PLE`, `FLW`, `FLWCLR`, `FLWNA`, `FLA`, `FSW`, `FSWCLR`, `FSWNA`, `FSCNA`); the 12 exports are all `VLOC=C` or `VLOC=N`.
+
 ## Built as a SHARED library (2026-07-22)
-Added `TYPE SHARED` to this container's `esma_add_library()` call in
-`CMakeLists.txt`, matching the convention used throughout MAPL3 (e.g.
-`src/Shared/@MAPL/mapl/CMakeLists.txt`'s own top-level `MAPL` target).
-Same change applied to the `GEOSirrad_GridComp` child's `CMakeLists.txt`.
+Added `TYPE SHARED` to this container's `esma_add_library()` call in `CMakeLists.txt`, matching the convention used throughout MAPL3 (e.g. `src/Shared/@MAPL/mapl/CMakeLists.txt`'s own top-level `MAPL` target). Only the RADIATION library is `SHARED`; the child libraries (IRRAD, SOLAR, SATSIM) set no `TYPE`.
 
 ## Committed (2026-07-22)
-This session's Radiation work (the standalone `Radiation_SetServices`
-routine, the `Radiation_StateSpecs.rc` rename, the `Edge`-field 0-based
-bounds-remap fix, the `TYPE SHARED` build change, and this notes file)
-is committed on `feature/pchakrab/port-to-mapl3` in this repo (commit
-`bbc9dc1`, bundled together with the matching `GEOSirrad_GridComp`
-fixes in the same commit since both live in this one git repo). Not
-pushed to `origin` yet.
+This session's Radiation work (the standalone `Radiation_SetServices` routine, the `Radiation_StateSpecs.rc` rename, the `Edge`-field 0-based bounds-remap fix, the `TYPE SHARED` build change, and this notes file) was committed on `feature/pchakrab/port-to-mapl3` in this repo (commit `bbc9dc1`, bundled together with the matching `GEOSirrad_GridComp` fixes in the same commit since both live in this one git repo); it is now in `release/MAPL-v3`.
 
-## Build verification caveat
+## Build verification caveat (SUPERSEDED)
+The port now builds, and the `irrad-sa`, `solar-sa`, `satsim-sa` and `radiation` regression cases run it. The original caveat:
+
 Editing `CMakeLists.txt` forces a full top-level CMake reconfigure (not
 incremental) on the next `make`. In this session's sandboxed tool
 environment that reconfigure failed at `find_package(MPI REQUIRED)` inside

@@ -1,12 +1,6 @@
 # GEOS_SolarGridComp MAPL3 porting plan
 
-Status: functionally complete. `GEOSsolar_GridComp` is uncommented in
-the parent container's `alldirs` (see `../CMakeLists.txt`) and wired as
-a child of `GEOS_RadiationGridComp.F90`. Steps 1-15, 18 and 19 below
-are done (branch `feature/pchakrab/port-solar-to-mapl3`); the
-`regression/solar-sa` standalone is bit-for-bit against the MAPL2
-baseline and runs under ctest. Steps 16 (style cleanup) and 17 (slim
-`SORADCORE`) remain open.
+Status (2026-11-30): functionally complete and merged to `release/MAPL-v3` (#106, ebaed6e). `GEOSsolar_GridComp` is in the parent container's `alldirs` (see `../CMakeLists.txt`) and wired as a child of `GEOS_RadiationGridComp.F90`. Steps 1-16, 18 and 19 below are done; 17 (slim `SORADCORE`) and 20 (shared `compute_provider_aerosol_optics`) are open. The `regression/solar-sa` case matched the MAPL2 capture bit for bit (step 18, checked with `cmpchk.py`); ctest compares it exactly against a stored MAPL3 baseline (`checkpoints/last`) generated from those restarts (`regression/README.md`, "Baselines"). Solar keeps fix 1 of GEOSradiation_GridComp#110 (RRTMGP band limits reloaded on every call), with a `TODO` at `rrtmgp_state_set` in `UPDATE_EXPORT`; the MAPL2 capture has the same fix.
 
 This plan was derived by comparing against the already-completed IRRAD
 port (`../GEOSirrad_GridComp/`, see its own `mapl3-porting-notes.md` for
@@ -18,24 +12,11 @@ port - referenced throughout below instead of repeated).
 - Template state spec: `../GEOSirrad_GridComp/Irrad_StateSpecs.rc`
 - Template build file: `../GEOSirrad_GridComp/CMakeLists.txt`
 - Full IRRAD lessons-learned log: `../GEOSirrad_GridComp/mapl3-porting-notes.md`
-- Parent container (already updated for IRRAD, needs Solar wiring added):
-  `../GEOS_RadiationGridComp.F90`
-- Parent's own porting notes (documents exactly what's deferred until
-  Solar exists): `../mapl3-porting-notes.md`
+- Parent container (IRRAD and SOLAR wired, see step 14): `../GEOS_RadiationGridComp.F90`
+- Parent's own porting notes ("SOLAR wiring" section): `../mapl3-porting-notes.md`
 
 ## ACG script notes (from step-3 investigation)
-- Two different ACG scripts exist in this environment - don't confuse
-  them. The only one that matters for final validation of
-  `Solar_StateSpecs.rc` is the real, in-repo
-  `../../../../../../../Shared/@MAPL/apps/MAPL_GridCompSpecs_ACG.py`
-  (i.e. `src/Shared/@MAPL/apps/MAPL_GridCompSpecs_ACG.py` from the repo
-  root). It requires Python 3.10+ (`match` statement) - use
-  `python3.12`, not the system default `python3` (3.6.8, too old).
-  CLI: `python3.12 MAPL_GridCompSpecs_ACG.py Solar_StateSpecs.rc -i
-  imp.h -x exp.h -p int.h` (no `-n`/`--debug` flags). A separate
-  MAPL2-era reference copy at `~/mapl2/solar/MAPL_GridCompSpecs_ACG.py`
-  is useful only for understanding legacy semantics, not for final
-  validation - its schema is meaningfully different (see below).
+- The only ACG script that matters for validating `Solar_StateSpecs.rc` is the in-repo `../../../../../../Shared/@MAPL/apps/MAPL_GridCompSpecs_ACG.py` (i.e. `src/Shared/@MAPL/apps/MAPL_GridCompSpecs_ACG.py` from the fixture root). It requires Python 3.10+ (`match` statement) - use `python3.12`, not the system default `python3` (3.6.8, too old). CLI: `python3.12 MAPL_GridCompSpecs_ACG.py Solar_StateSpecs.rc -i imp.h -x exp.h -p int.h` (`-n`/`--name` overrides the component name; there is no `--debug` flag). The MAPL2-era reference copy formerly at `~/mapl2/solar/` has been removed; its schema differed (see below).
 - MAPL3's ACG generates one unified
   `call MAPL_GridCompAddSpec(gridcomp=gc, short_name=, units=, dims=,
   vertical_stagger=MAPL_VERTICAL_STAGGER_{CENTER,EDGE,NONE},
@@ -52,12 +33,12 @@ port - referenced throughout below instead of repeated).
   *different* treatment despite both being unsupported columns:
   - **`FRIENDLYTO` (CORRECTED)**: `FRIENDLYTO=trim(comp_name)` on a MAPL2
     INTERNAL spec is NOT inert - it's the mechanism (per Solar's own
-    comment at `GEOS_SolarGridComp.F90:742-747`) that auto-exports an
+    comment in `SetServices`, the "NB: Those INTERNALs with FRIENDLYTO" block) that auto-exports an
     INTERNAL under the *same* short_name with zero explicit EXPORT
     declaration and zero manual copy code. MAPL3's real functional
     replacement is the INTERNAL-category **`ADD2EXPORT`** column ->
     `add_to_export=.true.` arg on `MAPL_GridCompAddSpec`
-    (`gridcomp_add_spec` in `MAPL_Generic.F90:622-758`). When
+    (`gridcomp_add_spec` in `MAPL_Generic.F90`). When
     `add_to_export=.true.` and `export_name` is omitted,
     `gridcomp_reexport`/`ComponentSpec%reexport`
     (`specs/ComponentSpec.F90:122-158`) defaults the new export name to
@@ -192,9 +173,7 @@ port - referenced throughout below instead of repeated).
    `MAPL_GridCompAddSpec` calls in `SetServices`, same treatment as
    IRRAD's RATS diagnostics loop.
 
-4. **DONE - Add `mapl_acg()` to `CMakeLists.txt`** with `IMPORT_SPECS
-   EXPORT_SPECS INTERNAL_SPECS GET_POINTERS DECLARE_POINTERS`, and added
-   `TYPE SHARED` to `esma_add_library()`.
+4. **DONE - Add `mapl_acg()` to `CMakeLists.txt`** with `IMPORT_SPECS EXPORT_SPECS INTERNAL_SPECS GET_POINTERS DECLARE_POINTERS`. (`GEOSsolar_GridComp/CMakeLists.txt` sets no `TYPE SHARED`; that is on the parent RADIATION library only.)
 
 5. **DONE - Replace static `MAPL_Add*Spec` blocks** in `SetServices` with
    `#include "Solar_Import___.h"` / `_Export___.h` / `_Internal___.h`.
@@ -241,12 +220,7 @@ port - referenced throughout below instead of repeated).
    (a leftover from before this port that referenced a since-removed
    subroutine - a latent bug), a **new `Initialize(gc, import, export,
    clock, rc)` subroutine had to be added** (mirroring IRRAD's), which:
-   - Creates a `"solar_run_alarm"` (`ESMF_AlarmCreate`, `sticky=.true.`)
-     with ring interval from `<NAME>_DT` (default: heartbeat via
-     `MAPL_ClockGet(clock, dt=..., _RC)`), matching IRRAD's
-     `"irrad_lw_alarm"` pattern. `Run` retrieves it via
-     `ESMF_ClockGetAlarm(clock, alarmname="solar_run_alarm", alarm=alarm, _RC)`
-     in place of MAPL2's `MAPL_Get(MAPL, RUNALARM=alarm, ...)`.
+   - Creates a `"solar_run_alarm"` (`ESMF_AlarmCreate`, `sticky=.true.`) with ring interval from `<NAME>_DT` (default: heartbeat via `MAPL_ClockGet(clock, dt=..., _RC)`), matching IRRAD's `"irrad_lw_alarm"` pattern. `Run` retrieves it via `ESMF_ClockGetAlarm(clock, alarmname="solar_run_alarm", alarm=alarm, _RC)` in place of MAPL2's `MAPL_Get(MAPL, RUNALARM=alarm, ...)`. (SUPERSEDED by step 18: the alarm now has a `ringTime` and `sticky=.false.`.)
    - Creates the solar orbit (MAPL2's `MAPL_Get(MAPL, orbit=orbit, ...)`
      has no MAPL3 replacement - `MAPL_GetOrbit` remains unimplemented,
      see `MAPL_Generic.F90`/`API.F90`). `MAPL_SunOrbitCreateFromConfig`
@@ -262,29 +236,12 @@ port - referenced throughout below instead of repeated).
      existing named-private-state type, reused rather than adding a new
      private state) and fetched back in `Run` via
      `_GET_NAMED_PRIVATE_STATE(gc, ty_RRTMGP_state, PRIVATE_STATE, rrtmgp_state)`.
-     - Re-verified 2026-09-26 against `base/SunOrbit.F90` (develop):
-       `MAPL_SunOrbitCreate` takes 19 positional args (`CLOCK,
-       ECCENTRICITY, OBLIQUITY, PERIHELION, EQUINOX, EOT, ORBIT_ANAL2B,
-       ORB2B_YEARLEN, ORB2B_REF_YYYYMMDD, ORB2B_REF_HHMMSS,
-       ORB2B_ECC_REF, ORB2B_ECC_RATE, ORB2B_OBQ_REF, ORB2B_OBQ_RATE,
-       ORB2B_LAMBDAP_REF, ORB2B_LAMBDAP_RATE, ORB2B_EQUINOX_YYYYMMDD,
-       ORB2B_EQUINOX_HHMMSS`) + optional `FIX_SUN` (defaults `.false.`
-       when absent) + `RC`; Solar's call (L697-L705) matches in order
-       and type. The `MAPL_GridCompGetResource` defaults (L678-L695)
-       equal `DEFAULT_ORBIT_*`/`DEFAULT_ORB2B_*` (0.0167, 23.45, 102.0,
-       80, 365.2596, 20000101, 115856, 0.016710, -4.2e-5, 23.44,
-       -1.3e-2, 282.947, 1.7195, 20000320, 73500) and `EOT`/
-       `ORBIT_ANAL2B` default `.false.` as in
-       `MAPL_SunOrbitCreateFromConfig`. Labels are the MAPL2 ones minus
-       the trailing `:`.
+     - Re-verified 2026-09-26 against `base/SunOrbit.F90` (develop): `MAPL_SunOrbitCreate` takes 18 positional args (`CLOCK, ECCENTRICITY, OBLIQUITY, PERIHELION, EQUINOX, EOT, ORBIT_ANAL2B, ORB2B_YEARLEN, ORB2B_REF_YYYYMMDD, ORB2B_REF_HHMMSS, ORB2B_ECC_REF, ORB2B_ECC_RATE, ORB2B_OBQ_REF, ORB2B_OBQ_RATE, ORB2B_LAMBDAP_REF, ORB2B_LAMBDAP_RATE, ORB2B_EQUINOX_YYYYMMDD, ORB2B_EQUINOX_HHMMSS`) + optional `FIX_SUN` (defaults `.false.` when absent) + `RC`; Solar's call (the `MAPL_SunOrbitCreate` call in `Initialize`) matches in order and type. The `MAPL_GridCompGetResource` defaults just before it equal `DEFAULT_ORBIT_*`/`DEFAULT_ORB2B_*` (0.0167, 23.45, 102.0, 80, 365.2596, 20000101, 115856, 0.016710, -4.2e-5, 23.44, -1.3e-2, 282.947, 1.7195, 20000320, 73500) and `EOT`/`ORBIT_ANAL2B` default `.false.` as in `MAPL_SunOrbitCreateFromConfig`. Labels are the MAPL2 ones minus the trailing `:`.
      - `MAPL_SunOrbit`, `MAPL_SunOrbitCreate`, `MAPL_SunGetInsolation`
        (generic: `SOLAR_1D`/`SOLAR_2D`/`SOLAR_ARR_INT`),
        `MAPL_SunGetSolarConstant`, `MAPL_SunGetLocalSolarHourAngle` are
        all re-exported by `base/API.F90`, so plain `use MAPL` suffices.
-     - The two `MAPL_SunGetInsolation` call sites (`SORADCORE` ~L1696
-       with `INTV=TINT, currTIME=, TIME=SUNFLAG, DIST=`; `UPDATE_EXPORT`
-       ~L4029 with `INTV=DELT, clock=, TIME=SUNFLAG, ZTHN=...`) resolve
-       to `SOLAR_2D` and are unchanged from MAPL2 - no port needed.
+     - The two `MAPL_SunGetInsolation` call sites (`SORADCORE` with `INTV=TINT, currTIME=, TIME=SUNFLAG, DIST=`; `UPDATE_EXPORT` with `INTV=DELT, clock=, TIME=SUNFLAG, ZTHN=...`) resolve to `SOLAR_2D` and are unchanged from MAPL2 - no port needed.
    - `IM`/`JM`/`LM`/`LONS`/`LATS` (previously from `MAPL_Get`): now
      `MAPL_GridCompGet(gc, num_levels=LM, _RC)` +
      `MAPL_GridGet(esmfgrid, IM=IM, JM=JM, _RC)` +
@@ -375,7 +332,7 @@ port - referenced throughout below instead of repeated).
      plain 1-based indices (`PREF(1)`, `PREF(LM)`, `PREF(K)` for `K` in
      `1..LM`) everywhere in the file, so it was correctly **left
      un-remapped** - remapping it to `0:LM` would have silently shifted
-     every access by one level and been a real bug, not a fix. Likewise
+     every access by one level and been a real bug, not a fix. (SUPERSEDED by step 18: `PREF` IS remapped to `0:LM` now; the `K=1` level search for `LCLDMH`/`LCLDLM` assumes MAPL2's 0-based `PREF`.) Likewise
      the `case ('PLE')`/`'FSWN'`/etc. references inside `SORADCORE`'s
      load-balancing pack/unpack logic (already `TODO(step 12)`-flagged,
      confirmed broken/deferred) reassign `PLE`/`FSW`/etc. to a
@@ -402,6 +359,7 @@ port - referenced throughout below instead of repeated).
 12. **DONE (compiles with ifx) - The
     load-balancing block (`MAPL_LoadBalance`/`MAPL_BalanceWork`) in
     `Run` is unique to Solar (IRRAD has no analog).**
+    - SUPERSEDED (2026-10-05/08, 21a6343, 98046bd, 7862c74): MAPL renamed the API to `MAPL_LoadBalancerCreate`/`Run`/`Destroy` with `Direction=MAPL_LOADBALANCER_DISTRIBUTE`/`RETRIEVE` (`mp_utils/MAPL_LoadBalancer.F90`), all exported by the `mp_utils` umbrella, so Solar's direct `use mapl_LoadBalance_mod` was removed; and Solar no longer uses the `MAPL_Dims*` codes - `SolarFieldGetDims` returns the logicals `has_horz_dims`/`has_vert_dim`. The two bullets below and the old names used in the rest of this step and in step 17 are the state before that.
     - **Confirmed working, no changes needed**: `MAPL_BalanceCreate`/
       `MAPL_BalanceWork`/`MAPL_BalanceDestroy` (`mp_utils/
       MAPL_LoadBalance.F90`) still exist in MAPL3 with signatures
@@ -507,11 +465,9 @@ port - referenced throughout below instead of repeated).
           Keep passing `def` to `UnPackIt` exactly as today. The `.rc`
           `FILL` column stays as the documented source of truth and
           must be kept in sync with the `select case` by hand (add a
-          one-line comment at both sites saying so). Rejected
-          alternative: `FILL=0.0` on all 155 rows - noisy, and still
-          wouldn't make the value queryable.
+          one-line comment at both sites saying so). Rejected alternative: `FILL=0.0` on all 155 rows - noisy, and still wouldn't make the value queryable. (Later adopted for zero-diff bootstrapped starts: every INTERNAL row now has an explicit `FILL`, 146 x `0.0` and 13 x `MAPL_UNDEF`, see step 3; `solar_internal_default` is still needed because `fill_value` is not queryable.)
         - **`MAPL_UNDEF` changed value**: MAPL2 `MAPL_UNDEF = 1.0e15`
-          (`base/Base/Base_Base.F90:78`; MAPL2's `MAPL_UNDEFINED_REAL
+          (`base/Base/Base_Base.F90:81`; MAPL2's `MAPL_UNDEFINED_REAL
           = huge(1.)` is a separate constant that Solar does not use);
           MAPL3 `MAPL_UNDEF = MAPL_UNDEFINED_REAL = -huge(1.)`
           (`utils/Constants/InternalConstants.F90:18-19`).
@@ -534,8 +490,8 @@ port - referenced throughout below instead of repeated).
           MAPL_UNDEF` tests (~L4592-4634) stay: `ALB` is a local
           Solar sets to `MAPL_UNDEF` itself; (iv) never introduce a
           literal - always the symbolic constant.
-        - **What `def` actually does** (`INT_VARS_3` unpack loop at
-          ~L3746-3800, `UnPackIt` at ~L6860): the load balancer only
+        - **What `def` actually does** (the `INT_VARS_3` unpack loop in
+          `SORADCORE`, module routine `UnPackIt`): the load balancer only
           computes **daytime** columns (`daytime`/`MSK` true). When
           unpacking the repacked buffer back into the full gridded
           internal array, daytime cells receive the computed value;
@@ -565,6 +521,8 @@ port - referenced throughout below instead of repeated).
       | `DIMS` | `ESMF_FieldGet(rank=)` + `horizontal_dims_spec == HORIZONTAL_DIMS_NONE` |
       | `UNGRIDDED_DIMS` | `ungridded_dims%get_num_ungridded()` |
       | `default` | `solar_internal_default(name)` lookup (see CORRECTED note above) |
+
+      (The edit plan below is historical: it is done, see "Status: DONE" further down, and its `L...` citations point at the pre-rewrite file.)
 
       **Concrete edit plan (spec arrays -> ESMF_State).** Verified there
       are exactly THREE `MAPL_VarSpecGet` calls (L1807, L2033, L3754;
@@ -734,9 +692,8 @@ port - referenced throughout below instead of repeated).
         0)`, `ugDim(K) = ug_extent`. Slice counts still come from
         `size(ptr,3)` on the state pointers (zero-diff).
       - All 13 `ESMFL_StateGetPointerToData(` -> `MAPL_StateGetPointer(`.
-      Run-testing in progress via `regression/solar-sa` (see step 18);
-      still needs the regression comparison against MAPL2 once the full
-      model links.
+      - Now (21a6343, 98046bd, 7862c74): the load-balance `use` is gone (names come through `use MAPL`); the module has `use MAPL_HorizontalDimsSpec_mod, only: HorizontalDimsSpec, HORIZONTAL_DIMS_NONE, operator(/=)` and `use MAPL_VerticalStaggerLoc_mod, only: operator(/=)`; the helper is `SolarFieldGetDims(field, has_horz_dims, has_vert_dim, num_ungridded, ungrd_extent, rc)`, reading `horizontal_dims_spec`, `ungridded_dims` and `vert_staggerloc` (no `num_levels` test); `INPUT_VARS_1` treats `AERO` as horizontal-only (`has_horz_dims=.true., has_vert_dim=.false.`) and asserts it is the only non-field import; internals record `IntHasVert(K)` and `ungrd_dim(K) = ungrd_extent`.
+      Run-tested via `regression/solar-sa`: bit-for-bit with the MAPL2 capture (step 18).
 
       Facts found while re-verifying, on top of the plan above:
       - `HorizontalDimsSpec`/`HORIZONTAL_DIMS_NONE`/`operator(==)` are
@@ -745,7 +702,7 @@ port - referenced throughout below instead of repeated).
         mapl_HorizontalDimsSpec_mod, only: HorizontalDimsSpec,
         HORIZONTAL_DIMS_NONE, operator(==)` next to the
         `mapl_LoadBalance_mod` line.
-      - `ESMFL_StateGetPointerToData` (13 call sites, L1844-L3790) does
+      - `ESMFL_StateGetPointerToData` (13 call sites, all since replaced) does
         not exist in MAPL3; drop-in is `MAPL_StateGetPointer(state,
         ptr, name, _RC)` (same arg order).
       - The `import` state holds `AERO` as a nested `ESMF_State`
@@ -760,10 +717,7 @@ port - referenced throughout below instead of repeated).
 
       **Optional follow-on (analysed, deferred): extract the two
       `"-BALANCE"` blocks out of `SORADCORE` into module-level
-      routines.** SUPERSEDED by step 17 (which generalises this to the
-      whole of `SORADCORE`; the balance extraction is its sub-steps
-      17.1-17.3, and step 17 should now run BEFORE this step's
-      `MAPL_VarSpec` rewrite). Original findings kept for reference:
+      routines.** SUPERSEDED by step 17 (which generalises this to the whole of `SORADCORE`; the balance extraction is its sub-steps 17.1-17.3). The `MAPL_VarSpec` rewrite is already done, so 17.2/17.3 move the existing `ESMF_StateGet`-based code. Original findings kept for reference (line numbers and `MAPL_Balance*` names are pre-rename; now `MAPL_LoadBalancerRun`/`Destroy`):
       - Extents: distribute block ~L1726-L2598 (~873 lines, from the
         `"-BALANCE"` timer start through the second
         `MAPL_BalanceWork(Direction=MAPL_Distribute)` and `NCOL =
@@ -908,14 +862,13 @@ port - referenced throughout below instead of repeated).
         - The comments on the removed RRTMGP declarations (PMN's
           liq/ice note, band-space, g-point/mcICA) moved verbatim to
           the live declarations in `PROCESS_RRTMGP_BLOCK`.
-        - Gotcha: `TEST_(A)` expands to `error_msg = A; ...` (e.g.
-          L2600), so `error_msg` is used wherever `TEST_` is, though
+        - Gotcha: `TEST_(A)` expands to `error_msg = A; ...` (see
+          its `#define`s), so `error_msg` is used wherever `TEST_` is, though
           the name never appears in the source. It stays in
           `compute_aer_optics`, `compute_delta_scale`,
           `compute_rte_sw` and `PROCESS_RRTMGP_BLOCK`. Likewise `_RC`
           uses `status`/`rc` implicitly; `_FAIL` only `rc`.
-        - `ty_RRTMGP_state%initialized` is unused but is a component
-          of the private state; left alone.
+        - `ty_RRTMGP_state%initialized` guards the one-time RRTMGP k-distribution load in `SORADCORE` and `UPDATE_EXPORT`; kept. (This bullet first said it was unused; that was wrong.)
       - `_RC`: none added. The four `if (MAPL_AM_I_ROOT()) then`
         checks stay without `rc`, like the other ports (GWD, SU, DU).
         (Adding it was tried and reverted: `_RC` expands to
@@ -925,11 +878,7 @@ port - referenced throughout below instead of repeated).
 
 17. **TODO - Slim `SORADCORE` down to a ~100-line driver by hoisting
     everything else to module scope.** Analysed 2026-09-25, not started.
-    `SORADCORE` is ~L1349-L3816 (~2470 lines); ~2100 of those can move.
-    This supersedes the "Optional follow-on" sketch under step 12 (the
-    load-balancing extraction is sub-steps 17.1-17.3 below) and should
-    be done BEFORE the step-12 `MAPL_VarSpec` rewrite, so that rewrite
-    lands entirely inside two small routines. Solar is now wired into
+    `SORADCORE` was ~2470 lines then (about 2400 now); ~2100 of those can move. This supersedes the "Optional follow-on" sketch under step 12 (the load-balancing extraction is sub-steps 17.1-17.3 below). The step-12 `MAPL_VarSpec` rewrite it was meant to precede is already done, and the load-balancer calls are now `MAPL_LoadBalancerRun`/`Destroy`; the `L...` ranges below are from 2026-09-25 and have drifted, so locate blocks by their markers (the `"-BALANCE"` timers, the two `select case` blocks, the RRTMGP/RRTMG branches). Solar is now wired into
     CMake (step 15), so every sub-step can be compile-checked, unlike the
     step-2 hoists. Zero-diff throughout: same pack order, buffer layout,
     and call arguments.
@@ -951,8 +900,7 @@ port - referenced throughout below instead of repeated).
       become `cols%COTDTP, ...`.
     - `type SolarBalance` - load-balancing shared state: `handle`,
       `NumMax`, `Num2do`, `NumLit`, `HorzDims(2)`, `daytime(:,:)`,
-      `NamesInp/NamesInt`, `SlicesInp/SlicesInt`, `IntInOut`, `rgDim`,
-      `ugDim`, per-variable offsets `OffInp(:)/OffInt(:)`,
+      `NamesInp/NamesInt`, `SlicesInp/SlicesInt`, `IntInOut`, `IntHasVert`, `ungrd_dim` (formerly `rgDim`, `ugDim`, 21a6343), per-variable offsets `OffInp(:)/OffInt(:)`,
       `BufInp/BufInOut/BufOut` (allocatable, target), plus the three
       `BUFIMP_AEROSOL_*` pointers.
     - `type SolarWork` - scheme-independent aux arrays, allocatable
@@ -1017,13 +965,12 @@ port - referenced throughout below instead of repeated).
     ```
 
     **Caveats**:
-    - The `FSW => FSWA` (etc.) aliasing at ~L2610 must stay in
+    - The `FSW => FSWA` (etc.) aliasing (`if (.not. include_aerosols)` after the binding) must stay in
       `SORADCORE` (or at the end of `solar_bind_columns`): it happens
       after binding and before the schemes run.
     - `RADSW_BINARY_CLOUDS` resource read + `where (CL > 0.) CL = 1.`
-      (~L2622) belongs in 17.5.
-    - Step 12's `MAPL_VarSpec` -> `ESMF_StateGet` rewrite then touches
-      only 17.2 and 17.3.
+      belongs in 17.5.
+    - Step 12's `MAPL_VarSpec` -> `ESMF_StateGet` rewrite is already done; 17.2 and 17.3 move that code as is.
 
 18. **DONE - Standalone run-testing via `regression/solar-sa`**
     (`mpirun --n 6 ../install/bin/GEOS.x mapl.yaml` from
@@ -1031,9 +978,7 @@ port - referenced throughout below instead of repeated).
     traceback in `log.run`, with the Solar line at the top). Now also a
     ctest (`ctest -R solar-sa`, `run_case.cmake` does the `nccmp`
     comparison; IntelLLVM only). Fixes so far, 2026-09-28:
-    - `MAPL_GridCompSetEntryPoint` calls in `SetServices` now pass
-      `phase_name='initialize'` / `phase_name='run'`, matching the
-      convention in `docs/mapl2-to-mapl3-port.md`.
+    - `SetServices` registers `Run` with `phase_name='run'` (needed by the configurable Root of the `*-sa` cases); `Initialize` is registered without a `phase_name`. (This bullet first claimed `phase_name='initialize'` too and cited a `docs/mapl2-to-mapl3-port.md`; neither exists.)
     - **`ESMF_GridCompGet(gc, GRID=esmfgrid)` fails at runtime in MAPL3**
       (first `Run` call, old L857): the user-level `gc` has no ESMF grid
       attached - the geom lives on the outer meta component. Replaced
@@ -1058,8 +1003,7 @@ port - referenced throughout below instead of repeated).
       (clock advances AFTER Run); walk forward `while ring_time <
       currTime`; `ESMF_AlarmCreate(..., ringTime=, ringInterval=,
       sticky=.false.)`; `ESMF_AlarmRingerOn` if `ring_time == currTime`.
-      `Run` keeps its `ESMF_AlarmRingerOff` as in MAPL2. IRRAD has the
-      same latent bug - see the TODO in its porting notes.
+      `Run` keeps its `ESMF_AlarmRingerOff` as in MAPL2. IRRAD had the same bug; fixed the same day (IRRAD notes, "`irrad_lw_alarm` never rang on the first step").
     - **`ESMF_Attribute*` on the AERO state fails (status 57).** MAPL3
       providers (and `FakeGOCART`) set state attributes with `ESMF_Info`,
       so `Run`'s AERO block now does `ESMF_InfoGetFromHost(AERO,
@@ -1083,7 +1027,9 @@ port - referenced throughout below instead of repeated).
       remap IRRAD uses: `p1d => PREF; PREF(0:LM) => p1d` right after the
       `MAPL_StateGetPointer`. Check every `VLOC=E` pointer this way.
 
-    Run procedure (from `build/ifx/Debug/solar-sa`):
+    Now run it with `ctest -R solar-sa`: `run_case.cmake` stages a scratch copy of `regression/solar-sa` with the restarts from the case's regression-data directory and compares the result with its `checkpoints/last` (`regression/README.md`). The manual procedure below is historical; `build/ifx/Debug/solar-sa` no longer exists. *Unverified:* whether its `make`/`LD_LIBRARY_PATH` steps still apply.
+
+    Run procedure (historical, from `build/ifx/Debug/solar-sa`):
     - Rebuild/install: `cd build/ifx/Debug && bash -c 'module load
       ifx-stack && make -j8 install'`.
     - Each run advances `cap_restart.yaml` to 22:20; reset first with
@@ -1096,10 +1042,7 @@ port - referenced throughout below instead of repeated).
       is "not found" (FAIL in `UserSetServices.F90`).
     - Checkpoints land in `checkpoints/2000-04-14T22:20:00/` (`last`
       symlink); compare with `cmpchk.py` (needs `module load ifx-stack`
-      for netCDF4). The script treats a cell as undef if the baseline is
-      `_FillValue`-masked or either side is `|huge|` (MAPL2 `MAPL_UNDEF`
-      is `+huge`, MAPL3 is `-huge`) and reports undef-mask mismatches
-      separately.
+      for netCDF4). The script treats a cell as undef if the baseline is `_FillValue`-masked or either side is `|huge|` (MAPL2 `MAPL_UNDEFINED_REAL` is `+huge`, MAPL3 `MAPL_UNDEF` is `-huge`; MAPL2 `MAPL_UNDEF` is `1.0e15` and shows up as `_FillValue`) and reports undef-mask mismatches separately. (The `undef` comment in `regression/solar-sa/cmpchk.py` still says MAPL2 `MAPL_UNDEF` is `+huge`.)
 
     Comparison status vs `/home/pchakrab/input/solar/C12L181/after/
     new-style/SOLAR_{import,internal,export}_after_runPhase1.nc`:

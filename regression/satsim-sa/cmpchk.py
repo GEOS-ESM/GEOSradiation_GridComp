@@ -12,7 +12,7 @@ SKIP = {"time", "lons", "lats", "corner_lons", "corner_lats", "anchor", "contact
 
 
 def undef(x, fills):
-    # NaN, MAPL_UNDEF (+huge in MAPL2, -huge in MAPL3), or either file's _FillValue
+    # NaN, +-huge (MAPL3 MAPL_UNDEF is -huge; MAPL2 MAPL_UNDEFINED_REAL is +huge), or either file's _FillValue
     u = ~np.isfinite(x) | (np.abs(x) == HUGE)
     for f in fills:
         u |= x == f

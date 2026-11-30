@@ -7,8 +7,7 @@
   when ANSI_CPP is not defined, which is the case for this build).
   So they are NOT strictly "MAPL2-only" - but GWD/new components use the
   `_RC`/`_STAT`/`_RETURN`/`_ASSERT` style exclusively for consistency.
-- `_VERIFY`/`_RETURN`/`_ASSERT` do NOT require an `Iam`/`COMP_NAME`
-  traceback variable (that's only needed by the ANSI_CPP macro path).
+- `_VERIFY`/`_RETURN`/`_ASSERT` (and `_RC`, `VERIFY_`, `RETURN_`) do NOT require an `Iam`/`COMP_NAME` traceback variable, but the old `ASSERT_(A)` still expands to `_ASSERT(A, Iam)` in the non-ANSI path (`MAPL_ErrLog.h`), so code using `ASSERT_` still needs `Iam`.
 - `_SET_NAMED_PRIVATE_STATE`/`_GET_NAMED_PRIVATE_STATE` macros
   (MAPL_private_state.h) use `ESMF_InternalStateAdd/Get` - NOT compatible
   with manual `ESMF_UserCompSetInternalState/GetInternalState` pattern.
@@ -26,18 +25,13 @@
 - mapl_acg() CMake call: `mapl_acg(${this} <Comp>_StateSpecs.rc IMPORT_SPECS EXPORT_SPECS INTERNAL_SPECS [GET_POINTERS DECLARE_POINTERS])`
   generates `<Comp>_Import___.h`, `<Comp>_Export___.h`, `<Comp>_Internal___.h`,
   and optionally `<Comp>_GetPointer___.h`/`<Comp>_DeclarePointer___.h` for Run.
-- Genuinely dynamic/runtime-named fields (e.g. IRRAD's RATS_DIAGNOSTICS
-  per-tracer exports) can't be expressed in YAML - keep as manual
-  MAPL_Add*Spec calls in SetServices.
+- Genuinely dynamic/runtime-named fields (e.g. IRRAD's RATS_DIAGNOSTICS per-tracer exports) can't be expressed in YAML - keep as manual `MAPL_GridCompAddSpec` calls in SetServices.
 - fprettify (pip) is a Fortran auto-formatter; installed via a venv here
   since system pip is externally-managed (brew). `-i 3` sets 3-space
   indent, but continuation lines are aligned to the opening paren column,
   NOT a fixed offset - it can't produce a literal "5-space fixed
   continuation" style. For that literal style, must hand-format.
-- IRRAD component (GEOS_IrradGridComp.F90) is being ported to MAPL3;
-  file is large (~4500 lines) and gets reset to the original MAPL2
-  version between sessions/turns (user working in a separate checkout?).
-  Re-verify current file state before continuing modernization work.
+- IRRAD component (GEOS_IrradGridComp.F90) is ported to MAPL3 on `release/MAPL-v3` and tracked by git; the early-session resets to the MAPL2 version (when the file was ~4500 lines and untracked) no longer apply.
 - IMPORTANT: user asked to save memory updates continuously during this
   porting process (not just at end). After each meaningful edit/decision,
   append a note here (or to session memory for in-progress detail) rather
@@ -82,11 +76,12 @@ BasicVerticalGrid, generate_scrip_cube):
   SetServices for export-spec generation AND in Run's LW_Driver
   first-time block) now use a single ESMF_HConfigAsStringSeq call
   instead of the old FindLabel/GetLen/loop pattern.
+  (SUPERSEDED 13d2522: `Run` no longer has an hconfig; `RATS_DIAGNOSTICS` is read with `ESMF_HConfigAsStringSeq` in `SetServices` (for the specs) and in `Initialize` (into `rrtmgp_state%nameRATS`).)
 - The `IAm`/`COMP_NAME` traceback-name pattern (`Iam = "Run"`,
   `Iam = trim(COMP_NAME)//Iam`, etc.) is dead code under the new
   `_RC`/`_VERIFY`/`_RETURN` (and old `VERIFY_`/`RETURN_`) macros since
   ANSI_CPP is not defined - only the ANSI_CPP path uses Iam for
-  traceback messages. Removed entirely from IRRAD's `Run`, `LW_Driver`,
+  traceback messages (exception: the old `ASSERT_` still uses `Iam`, see above). Removed entirely from IRRAD's `Run`, `LW_Driver`,
   `Update_Flx` (declarations + assignments); kept the underlying
   grid fetch (still needed for ESMFGRID) but dropped its
   `name=COMP_NAME` argument since COMP_NAME had no other use. 2026-07-17.
@@ -95,12 +90,7 @@ BasicVerticalGrid, generate_scrip_cube):
   now uses - NOT `ESMF_GridCompGet(gc, grid=...)`; the latter fails at
   runtime in MAPL3 because the user `gc` carries no ESMF grid (it lives
   on the outer meta component).
-- MAPL_GridCompGetResource: confirmed (via GWD .fii build artifact) this
-  is exported `use MAPL, only: MAPL_GridCompGet, MAPL_GridCompGetResource`
-  from the top-level MAPL module (couldn't find its .F90 definition via
-  simple grep - likely template-generated - but usage signature is
-  confirmed consistent: `call MAPL_GridCompGetResource(gc, "LABEL", var,
-  default=..., rc=status)`). As of 2026-07-17, GEOS_IrradGridComp.F90 has
+- MAPL_GridCompGetResource: exported `use MAPL, only: MAPL_GridCompGet, MAPL_GridCompGetResource` from the top-level MAPL module; it is the generic `interface GridCompGetResource` (`gridcomp_get_resource_*`) in `superstructure/generic/MAPL_Generic.F90`, renamed `mapl_GridcompGetResource` in `superstructure/generic/API.F90`. Usage: `call MAPL_GridCompGetResource(gc, "LABEL", var, default=..., rc=status)`. As of 2026-07-17, GEOS_IrradGridComp.F90 has
   ZERO remaining old-style `MAPL_GetResource(...)` calls - all resource
   reads already use `MAPL_GridCompGetResource` (confirmed via grep).
 - PREFER `MAPL_GridCompGetResource` over manual
@@ -174,9 +164,7 @@ MAPL3. Apply in this order for each component:
    `COND` for conditional fields, `ADD2EXPORT` (INTERNAL only) to mirror
    an internal field as an export, `UNGRIDDED` for runtime self%-based
    dims. Genuinely dynamic/runtime-named fields (names/count only known
-   at runtime, e.g. IRRAD's per-tracer RATS_DIAGNOSTICS exports) CANNOT
-   go in the YAML - leave those as manual `MAPL_Add*Spec` calls in
-   SetServices, with a comment explaining why.
+   at runtime, e.g. IRRAD's per-tracer RATS_DIAGNOSTICS exports) CANNOT go in the YAML - leave those as manual `MAPL_GridCompAddSpec` calls in SetServices, with a comment explaining why.
 3. Add/verify the `mapl_acg(${this} <Comp>_StateSpecs.rc IMPORT_SPECS
    EXPORT_SPECS INTERNAL_SPECS)` call in `CMakeLists.txt`.
 4. In SetServices, replace the manual `MAPL_Add*Spec` calls (that were
@@ -261,14 +249,11 @@ not actually tracked by git in this checkout).
 Asked again to make `LW_Driver` a standalone module-level routine (see
 "Undoing a partial in-progress refactor" above for the first failed
 attempt). Before touching anything this time, mapped the real scope:
-- `LW_Driver` (552-2311) calls `PROCESS_RRTMGP_LW_BLOCK` (2795-3037, RRTMGP
-  branch only, ~line 1676), which calls `compute_lw_aer_optics`,
-  `compute_lw_cloud_optics_mcica`, `compute_lw_gas_optics`, `compute_lw_rte`
-  (2317-2789). All five are currently siblings inside `Run`'s `contains` -
+- `LW_Driver` calls `PROCESS_RRTMGP_LW_BLOCK` (RRTMGP branch only), which calls `compute_lw_aer_optics`, `compute_lw_cloud_optics_mcica`, `compute_lw_gas_optics`, `compute_lw_rte`. (These five have since moved to module level, see "`PROCESS_RRTMGP_LW_BLOCK` cluster hoisted to module level" below.) All five were then siblings inside `Run`'s `contains` -
   moving `LW_Driver` alone breaks its ability to call
   `PROCESS_RRTMGP_LW_BLOCK` (an internal procedure can't call a sibling
   host's other internal procedures) - this is almost certainly the root
-  cause of the 2026-07-17 half-done state. `Update_Flx` (3040-3504) is
+  cause of the 2026-07-17 half-done state. `Update_Flx` is
   separate - `LW_Driver` never calls it, doesn't need to move.
 - The bigger blocker: `LW_Driver`'s body (plus the nested RRTMGP cluster)
   operates on **~70 pointer variables** that `Run` fetches once via
@@ -314,9 +299,7 @@ CMakeLists.txt):
   MAPL_StateGetPointer(<state>, NAME, 'SHORT_NAME', _RC)` (relies on an
   ambient `status` var for the `_RC` macro, and on a variable literally
   named `import`/`export`/`internal` in scope - Fortran is
-  case-insensitive so this matches dummy args `import`/`export` and a
-  local `type(ESMF_State) :: INTERNAL` fetched via
-  `MAPL_Get(...,INTERNAL_ESMF_STATE=INTERNAL)`).
+  case-insensitive so this matches dummy args `import`/`export` and a local `type(ESMF_State) :: internal`, now fetched with `MAPL_GridCompGetInternalState(gc, internal, _RC)` in `Run`).
 - The generated variable name is the `ALIAS` column value if present,
   else the `SHORT_NAME` - use an `ALIAS` column in the .rc file whenever
   the desired local Fortran variable name must differ from the
@@ -345,6 +328,7 @@ CMakeLists.txt):
   different subroutine scope than the declare, only replace the
   particular manual block being targeted, don't assume you must convert
   every category at once).
+  (SUPERSEDED a6d11e9, 2026-08-03: AERO was removed from `Irrad_StateSpecs.rc` and is added in SetServices with `MAPL_GridCompAddSpec(..., itemtype=MAPL_STATEITEM_STATE)`, so ACG generates no pointer for it.)
 - Test the generator directly before trusting a CMake rebuild: `python3
   src/Shared/@MAPL/apps/MAPL_GridCompSpecs_ACG.py Component_StateSpecs.rc
   -i /tmp/i.h -x /tmp/x.h -p /tmp/p.h -g /tmp/g.h -d /tmp/d.h` runs in
@@ -370,7 +354,7 @@ CMakeLists.txt):
   working `GEOS_SuperdynGridComp.F90` reference. This wasn't just a style
   nit: `GEOS_RadiationGridComp.F90` (the sibling composite/container
   component, also ported this session) calls `MAPL_GridCompAddChild(gc,
-  "IRRAD", irradSetServices, hconfig, _RC)`, and that call path
+  "IRRAD", irradSetServices, hconfig, _RC)` (now `irrad_setservices` with config file `"irrad.yaml"`), and that call path
   (`mapl_UserSetServices_mod::new_ProcSetServices`) strictly checks the
   passed procedure's signature attribute-for-attribute against
   `I_SetServices` - the old `optional`/`intent(inout)` signature would not
@@ -408,7 +392,7 @@ CMakeLists.txt):
 - **`ESMF_AttributeGet` -> `ESMF_InfoGet`**: converted the 6
   `ESMF_AttributeGet` calls on the `AERO` aerosol-provider state (RH/PLE/
   EXT/SSA/ASY field-name lookups plus the `implements_aerosol_optics_method`
-  logical) to the modern Info API, matching the established pattern found
+  logical) to the modern Info API (the handle is now `info`, local to the module-level `compute_provider_aerosol_optics`, 043bec0), matching the established pattern found
   in `GEOS_OgcmGridComp.F90` and `MBundle_IncrementMod.F90`: fetch a
   handle once via `call ESMF_InfoGetFromHost(AERO, aero_info, _RC)`
   (declared `type(ESMF_Info) :: aero_info`, lowercase per user preference
@@ -420,7 +404,7 @@ CMakeLists.txt):
   attribute storage in ESMF so mixing them on the same host object is
   fine, but flagged to the user as an inconsistency they may want cleaned
   up later (`ESMF_InfoSet(aero_info, key=..., value=..., _RC)`).
-- **`LW_Driver`'s RRTMGP module `use` block (554-566) cleaned up**: removed
+- **`LW_Driver`'s RRTMGP module `use` block (top of `LW_Driver`) cleaned up**: removed
   the column-alignment padding before every `only:` (e.g.
   `use mo_rte_kind,                only: wp` -> `use mo_rte_kind, only: wp`),
   and collapsed the two multi-line continuations
@@ -436,11 +420,7 @@ CMakeLists.txt):
   line gets long.
 - **Lowercased stray uppercase keywords** (`IF`/`THEN`/`ENDIF`/`WHERE`/
   `ALLOCATE`/`DEALLOCATE`) throughout the file - 33 lines, all in the RATS
-  first-call-setup block (~924-937), the `REFF`/`*_R` negative-clamping
-  `WHERE` statements (~979-983, 1187-1191, 2002-2012), the per-band
-  aerosol array `ALLOCATE`/`DEALLOCATE` (~1027-1029, 2297-2299), and two
-  `if(...)  THEN` lines in `Update_Flx` (~3209, 3275). Left OpenMP sentinel
-  directives (`!$OMP PARALLEL DO` / `!$OMP END PARALLEL DO`, ~1670/1710)
+  first-call-setup block in `LW_Driver` (since removed, 13d2522), the `REFF`/`*_R` negative-clamping `WHERE` statements in `LW_Driver`, the per-band aerosol array `ALLOCATE`/`DEALLOCATE` (since moved into `compute_provider_aerosol_optics`, 043bec0), and two `if(...)  THEN` lines in `Update_Flx`. Left OpenMP sentinel directives (`!$OMP PARALLEL DO` / `!$OMP END PARALLEL DO` around the RRTMGP column loop in `LW_Driver`)
   and the `CALL_LAST` config-label references in header comments alone -
   neither is a real lowercase-able Fortran keyword token (OMP directive
   text lives inside a `!` comment; `CALL_LAST` is a resource-file label
@@ -466,7 +446,7 @@ CMakeLists.txt):
   `band_for_aerosol_optics` attribute write (the one left over from the
   earlier `ESMF_AttributeGet`->`ESMF_InfoGet` pass) to
   `call ESMF_InfoSet(aero_info, key='band_for_aerosol_optics',
-  value=(OFFSET+band), _RC)`, reusing the same `aero_info` handle. No
+  value=(OFFSET+band), _RC)`, reusing the same `aero_info` handle (now `info` in `compute_provider_aerosol_optics`, 043bec0). No
   `ESMF_Attribute*` calls remain anywhere in this file.
 - **`__STAT__` -> `_STAT`**: replaced all 127 occurrences file-wide
   (`0` remained of the old form afterward; `__RC__` was already `0` before
@@ -494,20 +474,18 @@ CMakeLists.txt):
   `call mySetServices(gc, rc=rc)`.
 - **CO2_FIXED/DELT statespecs migration attempted, left incomplete**: was
   investigating whether the two fixed-name `MAPL_GridCompAddSpec` calls
-  (`CO2_FIXED`, `DELT`, originally ~lines 300-314) could move into
+  (`CO2_FIXED`, `DELT`, in `SetServices`) could move into
   `Irrad_StateSpecs.rc` like the earlier CO2_FIXED-adjacent discovery
   work. Found they're NOT simply movable as unconditional static specs:
-  both sit inside the same `if (n .ne. 0) then ... end if` block (opens
-  ~line 231, closes ~line 467, found by matching indentation of `if (n
+  both sat inside the same `if (n .ne. 0) then ... end if` block (found by matching indentation of `if (n
   .ne. 0) then` against candidate `end if` lines - a bare-`end if` grep
   without indent-matching is misleading here since there are ~10 unrelated
   `end if`s at other indents in between) as the per-tracer dynamic loop,
   where `n = size(nameRATS)` (from the runtime `RATS_DIAGNOSTICS:` config
   list). So while `CO2_FIXED`/`DELT`'s *names* are fixed (unlike the
   loop's `'dOLR_'//trim(nameRATS(i))`-style names), their *presence* is
-  conditional on `n /= 0`, and `n`/`nameRATS` are computed (originally
-  ~line 225-228) *after* the point where the ACG-generated
-  `#include "Irrad_Export___.h"` runs (~line 216) - so a static YAML
+  conditional on `n /= 0`, and `n`/`nameRATS` are computed *after* the point where the ACG-generated
+  `#include "Irrad_Export___.h"` runs - so a static YAML
   `COND` column referencing `n` wouldn't have anything to reference yet at
   that point. Doing this properly means moving the `nameRATS`/`n`
   computation earlier (before the ACG includes, right after the
@@ -523,6 +501,7 @@ CMakeLists.txt):
   "no changes made". If revisited, the plan above (move
   `nameRATS`/`n` earlier + `COND: n .ne. 0`) is believed correct but
   UNVERIFIED (no compile check was done).
+  (SUPERSEDED e0de7f3: the `if (n .ne. 0)` block was replaced by `_RETURN_UNLESS(n > 0)`; `CO2_FIXED`/`DELT` are still manual `MAPL_GridCompAddSpec` calls, now at the end of `SetServices` after it, so they are added only when `RATS_DIAGNOSTICS` is non-empty.)
 - **`logger%info` instead of raw `write(*,*)`**: converted the
   `NUM_BANDS`/`TOTAL_RAD_BANDS` mismatch warning in `Run` (previously
   guarded by `if (MAPL_am_I_Root()) then ... write(*,*) ... end if`) to
@@ -545,6 +524,7 @@ CMakeLists.txt):
   token). Used `merge('T','F', some_logical)` string concatenation instead
   to build the message text manually wherever a boolean needed to appear -
   safe because it only relies on the confirmed plain-string call form.
+  (SUPERSEDED e0de7f3: the pflogger calls were removed; `Run` now builds one message in `band_msg` and calls `_FAIL(band_msg)`, and its `MAPL_GridCompGet` has no `logger=`.)
 - **`PROCESS_RRTMGP_LW_BLOCK` cluster hoisted to module level**: unlike
   `LW_Driver` (the ~70-pointer problem, see above - still nested inside
   `Run`), the RRTMGP-block-processing cluster it calls -
@@ -580,8 +560,7 @@ CMakeLists.txt):
   35-40 of `Run`'s ~70 ACG-generated internal-state pointers (`TS_INT`,
   the whole `FLX_INT`/`FLXA_INT`/`FLC_INT`/`FLA_INT` family and their
   up/down variants, `DFDTS`/`DFDTSC`/`DFDTSNA`/`DFDTSCNA`, `SFCEM_INT`).
-  Found via cross-referencing every identifier in its body (lines
-  2310-2774 at the time) against `Run`'s full declared-symbol set (its
+  Found via cross-referencing every identifier in its body against `Run`'s full declared-symbol set (its
   own locals/args plus every name in the ACG-generated
   `Irrad_DeclarePointer___.h`) - same class of problem as `LW_Driver`
   (skipped earlier for the same reason), just a smaller slice of the same
@@ -658,7 +637,7 @@ CMakeLists.txt):
   intentionally-recased `IN`/`OUT` tokens, and comparing the remaining
   identifier multisets - exact match.
 - **`LW_Driver`'s own ~310-line declaration block cleaned up the same
-  way** (lines ~556-866: `use` statements, `intent(in)`/`intent(out)`
+  way** (the top of `LW_Driver`: `use` statements, `intent(in)`/`intent(out)`
   args, and the huge locals section). Two passes: (1) collapsed the
   column-alignment padding throughout (94 lines) and additionally
   lowercased stray ALL-CAPS type/attribute keywords found here
@@ -689,6 +668,7 @@ CMakeLists.txt):
   Verified via the same tokenize-and-diff approach as `Update_Flx`
   (stripping type/attribute keywords, comparing identifier multisets
   before/after) - exact match, no variable lost or duplicated.
+  (SUPERSEDED 043bec0: the `AS_*` and `AEROSOL_*` groups were removed from `LW_Driver` when the AERO-provider code moved into `compute_provider_aerosol_optics`.)
 
 ## Edge (VLOC=E) fields need an explicit 0-based bounds remap (2026-07-22)
 **Real, confirmed bug, not a style issue.** Traced why: MAPL3's field
@@ -715,7 +695,7 @@ ran - it just hadn't surfaced yet because execution hadn't gotten that
 far. Found by cross-referencing `Irrad_StateSpecs.rc`'s `VLOC=E` rows
 against actual usage, then confirming the fix is *correct* (not just
 silencing a crash) via an independent consistency check: `PREF`'s usage
-at ~line 991-1008 (`_ASSERT(... > PREF(1) ...)`, `_ASSERT(... <
+in `LW_Driver` (`_ASSERT(... > PREF(1) ...)`, `_ASSERT(... <
 PREF(LM) ...)`, a `do while` loop starting at `k=1`) only makes physical
 sense if `PREF` is 0-based - deliberately skipping index 0 (trivial
 near-zero TOA pressure) and treating `LM` as the last/surface index.
@@ -729,7 +709,7 @@ the RHS is fully evaluated - target + current association - before the
 LHS descriptor is updated, same as any `a => a`-style pointer
 reassignment) immediately after each fetch, at every site an Edge
 pointer is fetched:
-- **`Run`**, right after `#include "Irrad_GetPointer___.h"` (~line 518):
+- **`Run`**, in the remap block right after `#include "Irrad_GetPointer___.h"`:
   all 16 INTERNAL Edge fields (`FLX_INT`, `FLC_INT`, `FLA_INT`,
   `FLXD_INT`, `FLXU_INT`, `FLCD_INT`, `FLCU_INT`, `FLAD_INT`,
   `FLAU_INT`, `FLXA_INT`, `FLXAD_INT`, `FLXAU_INT`, `DFDTS`, `DFDTSC`,
@@ -748,6 +728,7 @@ pointer is fetched:
   of the EXPORT-category pointers are fetched by the blanket
   `GET_POINTERS` call but never actually used in `Run`'s own body, only
   in `Update_Flx`'s locally-shadowed ones.)
+  `Update_Flx` also re-fetches the `PREF` import and remaps it to `0:LM` (`p1d => PREF; PREF(0:LM) => p1d`).
 - **Both RATS-diagnostics fetch sites** (inside `LW_Driver`'s
   `if (nRATS .gt. 0) then` block, and again inside `Update_Flx`'s RAT
   diagnostic section): `DFDTS_RAT`, `FLX_INT_RAT`, `FLXU_INT_RAT`
@@ -857,21 +838,16 @@ from, and MAPL_StateGetPointer's underlying ESMF field data is
 contiguous per-DE in every realistic case).
 
 ## Built as a SHARED library (2026-07-22)
-Added `TYPE SHARED` to this component's `esma_add_library()` call in
-`CMakeLists.txt`, matching the convention used throughout MAPL3 (e.g.
-`src/Shared/@MAPL/mapl/CMakeLists.txt`'s own top-level `MAPL` target,
-`superstructure/CMakeLists.txt`, `udunits2f/CMakeLists.txt`). Same
-change applied to the sibling `GEOS_RadiationGridComp` container's
-`CMakeLists.txt`.
+`TYPE SHARED` was added only to the RADIATION library's `esma_add_library()` call in the repository's root `CMakeLists.txt` (bbc9dc1), matching the convention used throughout MAPL3 (e.g. `src/Shared/@MAPL/mapl/CMakeLists.txt`'s own top-level `MAPL` target); `GEOSirrad_GridComp/CMakeLists.txt` sets no `TYPE` and never did (an earlier version of this note said otherwise).
 
 ## Committed (2026-07-22)
 This session's IRRAD work (the `Irrad_SetServices` standalone routine,
 the file/variable renames, the whitespace/keyword-case cleanups, the
 `Edge`-field 0-based bounds-remap fix, the `TYPE SHARED` build change,
-and this notes file) is committed on `feature/pchakrab/port-to-mapl3`
+and this notes file) was committed on `feature/pchakrab/port-to-mapl3`
 in this repo (commit `bbc9dc1`, bundled together with the matching
 `GEOS_RadiationGridComp.F90` fixes in the same commit since both files
-live in this one git repo). Not pushed to `origin` yet.
+live in this one git repo); it is now in `release/MAPL-v3`.
 
 ## LW_Driver refresh alarm restored via a real `Initialize` (2026-07-23)
 `Run`'s "refresh" block (the full LW transfer calc, `LW_Driver`) had a
@@ -883,7 +859,7 @@ running unconditionally every step instead of on its own `IRRAD_DT`
 cadence.
 
 `MAPL_GridCompGet`'s public signature (`superstructure/generic/
-MAPL_Generic.F90:310-364`, `gridcomp_get`) confirmed there really is no
+MAPL_Generic.F90`, `gridcomp_get`) confirmed there really is no
 `clock`/`RunAlarm` output - that part of the old comment was correct.
 But MAPL3 doesn't need one: this component didn't have a custom
 `Initialize` at all (`SetServices` only registered `Run`, relying on
@@ -903,6 +879,7 @@ slot needed for it (unlike the RATS-toggle `first`/`nameRATS` state a
 few lines below, which genuinely has nowhere else to live since this
 file still has no other one-time-init hook - the new `Initialize` was
 deliberately left to do only the alarm setup, not touch that).
+(SUPERSEDED: the alarm is now named `irrad_lw_alarm` (lowercase) in both `ESMF_AlarmCreate` and `ESMF_ClockGetAlarm`; since 13d2522 `Initialize` also parses `RATS_DIAGNOSTICS` into the private state and calls `set_inhomogeneity`, and the `first` flag is gone.)
 
 Ring interval comes from the `IRRAD_DT` resource (seconds) via
 `MAPL_GridCompGetResource(gc, "IRRAD_DT", irrad_dt, _RC)` - no
@@ -911,11 +888,13 @@ treated elsewhere in this file. Confirmed `IRRAD_DT` is a real,
 already-configured key (not something new invented for this) - it
 shows up as `IRRAD_DT: 3600` in the example `AGCM.rc` configs under
 `src/Applications/@UMD_Etc/UMD_rc/` and the MIT-plug instructions dir.
+(SUPERSEDED 5c4b87b: `IRRAD_DT` now defaults to the clock step, `MAPL_GridCompGetResource(gc, "IRRAD_DT", irrad_dt, default=nint(run_dt), _RC)`, and must be a positive multiple of it.)
 
 `Run`'s refresh block itself is now just the originally-commented-out
 code with the comment markers stripped and `alarm` renamed `lw_alarm`
 (declared as a plain, non-`SAVE` local - it's re-fetched from the clock
 every call, so no `SAVE` is needed here either):
+(As written below the `if` would not compile, since `_RC` cannot go inside an expression; the code (e0de7f3) assigns first: `lw_alarm_ringing = ESMF_AlarmIsRinging(lw_alarm, _RC)`, then `if (lw_alarm_ringing) then`.)
 ```fortran
 if (ESMF_AlarmIsRinging(lw_alarm, _RC)) then
    call ESMF_AlarmRingerOff(lw_alarm, _RC)
@@ -931,6 +910,7 @@ trusting it compiles/links. Also not yet committed (left unstaged
 alongside an unrelated, pre-existing `NUM_BANDS` error-message refactor
 already sitting in this file's working tree - see git history/status,
 not this session's alarm work).
+(SUPERSEDED: committed in e0de7f3, 2026-07-30; built and exercised by `irrad-sa` since 2026-09-29.)
 
 ### Bug: `nRATS` left uninitialized in `Run` when `USE_RRTMGP` selected
 `Run`'s local `nRATS`/`nameRATS` were only assigned from
@@ -972,6 +952,7 @@ equivalent for component alarms.
 Went unnoticed here because IRRAD has never been run-tested against a
 MAPL2 baseline, and `Update_Flx` runs unconditionally every step so the
 run completes with plausible exports even when `LW_Driver` never fires.
+(Since then, `irrad-sa` is checked against a MAPL2 capture by `regression/irrad-sa/cmpchk.py`; see `regression/README.md`.)
 
 Fix (done): `Initialize` now uses the same block Solar uses (search
 `RUN_AT_INTERVAL_START` in `GEOS_SolarGridComp.F90`), with
@@ -996,7 +977,7 @@ the walk-forward loop infinite. MAPL2 asserted `DT /= 0` and
 `IRRAD_DT: 1200` (= the `PT20M` clock, like solar-sa's `SOLAR_DT`).
 
 Second failure was metadata only: the fake provider in
-`data-irrad.yaml` (and solar-sa's `data-for-solar.yaml`) declared `RR` as
+`data-irrad.yaml` (renamed `data-for-irrad.yaml` in ebaed6e) (and solar-sa's `data-for-solar.yaml`) declared `RR` as
 `effective_radius_of_rain_water_particles`, while `Irrad_StateSpecs.rc`
 / `Solar_StateSpecs.rc` / the GEOS field dictionary use
 `effective_radius_of_rain_particles`. MAPL's standard_name enforcement
