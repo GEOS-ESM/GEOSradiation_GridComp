@@ -4,7 +4,7 @@ module rad_utils
 
   use ESMF
   use MAPL
-  use GEOS_ConfigMod, only: lugh_on
+  use GEOS_ConfigMod, only: lugh_on, jason_on
 
   implicit none
   private
@@ -199,7 +199,7 @@ contains
     call MAPL_GetResource (MAPL, RFLAG, LABEL='USE_RRTMGP_SORAD:', DEFAULT=merge(1.,0.,lugh_on(MAPL, 'RAD')), __RC__)
     USE_RRTMGP = RFLAG /= 0.
     if (.not. USE_RRTMGP) then
-      call MAPL_GetResource (MAPL, RFLAG, LABEL='USE_RRTMG_SORAD:', DEFAULT=0., __RC__)
+      call MAPL_GetResource (MAPL, RFLAG, LABEL='USE_RRTMG_SORAD:', DEFAULT=merge(0.,1.,jason_on(MAPL, 'RAD')), __RC__)
       USE_RRTMG = RFLAG /= 0.
       USE_CHOU  = .not.USE_RRTMG
     end if
@@ -224,7 +224,7 @@ contains
     call MAPL_GetResource (MAPL, RFLAG, LABEL='USE_RRTMGP_IRRAD:', DEFAULT=merge(1.,0.,lugh_on(MAPL, 'RAD')), __RC__)
     USE_RRTMGP = RFLAG /= 0.
     if (.not. USE_RRTMGP) then
-      call MAPL_GetResource (MAPL, RFLAG, LABEL='USE_RRTMG_IRRAD:', DEFAULT=0., __RC__)
+      call MAPL_GetResource (MAPL, RFLAG, LABEL='USE_RRTMG_IRRAD:', DEFAULT=merge(0.,1.,jason_on(MAPL, 'RAD')), __RC__)
       USE_RRTMG = RFLAG /= 0.
       USE_CHOU  = .not.USE_RRTMG
     end if
