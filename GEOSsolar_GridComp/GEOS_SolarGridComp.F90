@@ -167,6 +167,7 @@ module GEOS_SolarGridCompMod
 
   use ESMF
   use MAPL
+  use GEOS_ConfigMod, only: jason_on, lugh_on, config_rrtmgp_dir
   use gFTL_StringVector
 
   ! for RRTMGP
@@ -3014,7 +3015,7 @@ contains
 
     ! Note: We set the default to 100 as that is the default in MAPL_LoadBalance which
     ! would have been used if not passed in
-    call MAPL_GetResource (MAPL, MaxPasses, 'SOLAR_LB_MAX_PASSES:', DEFAULT=100, __RC__)
+    call MAPL_GetResource (MAPL, MaxPasses, 'SOLAR_LB_MAX_PASSES:', DEFAULT=merge(10,100,lugh_on(MAPL, 'RAD')), __RC__)
 
     ! Use time-varying co2
     call ESMF_ClockGet(CLOCK, currTIME=CURRENTTIME,       __RC__)
@@ -4872,7 +4873,7 @@ contains
       ! initialize k-distribution if not already done
       call MAPL_GetResource( &
         MAPL, k_dist_file, "RRTMGP_GAS_SW:", &
-        DEFAULT='rrtmgp-gas-sw-g112.nc',__RC__)
+        DEFAULT=trim(config_rrtmgp_dir(MAPL))//'rrtmgp-gas-sw-g112.nc',__RC__)
       if (.not. rrtmgp_state%initialized) then
         ! gas_concs needed only to access required gas names
         call MAPL_TimerOn(MAPL,"--RRTMGP_IO_GAS",__RC__)
@@ -5040,7 +5041,7 @@ contains
       ! cloud optical properties from cloud physical properties
       call MAPL_GetResource( &
         MAPL, cloud_optics_file, "RRTMGP_CLOUD_OPTICS_SW:", &
-        DEFAULT='rrtmgp-clouds-sw.nc', __RC__)
+        DEFAULT=trim(config_rrtmgp_dir(MAPL))//'rrtmgp-clouds-sw.nc', __RC__)
       call MAPL_GetResource( &
         MAPL, cloud_optics_type, "RRTMGP_CLOUD_OPTICS_TYPE_SW:", &
         DEFAULT='LUT', __RC__)
@@ -5393,7 +5394,7 @@ contains
       call MAPL_GetResource(MAPL,ICEFLGSW,'RRTMG_ICEFLG:',DEFAULT=3,__RC__)
       call MAPL_GetResource(MAPL,LIQFLGSW,'RRTMG_LIQFLG:',DEFAULT=1,__RC__)
 
-      if (LM > 72) then    
+      if (.not. jason_on(MAPL, 'RAD', LM)) then
         call MAPL_GetResource(MAPL,USE_PRECIP_IN_RADIATION,'RRTMGSW_USE_PRECIP_IN_RADIATION:',DEFAULT=.TRUE.,RC=STATUS)
         VERIFY_(STATUS)    
       else
@@ -8596,7 +8597,7 @@ contains
                   if (.not. rrtmgp_state%initialized) then
                     call MAPL_GetResource( & 
                       MAPL, k_dist_file, "RRTMGP_GAS_SW:", &
-                      DEFAULT='rrtmgp-gas-sw-g112.nc',__RC__)
+                      DEFAULT=trim(config_rrtmgp_dir(MAPL))//'rrtmgp-gas-sw-g112.nc',__RC__)
                     ! gas_concs needed only to access required gas names
                     error_msg = gas_concs%init([character(3) :: &
                       'h2o','co2','o3','n2o','co','ch4','o2','n2'])
@@ -8661,7 +8662,7 @@ contains
                  if (.not. rrtmgp_state%initialized) then
                    call MAPL_GetResource( & 
                      MAPL, k_dist_file, "RRTMGP_GAS_SW:", &
-                     DEFAULT='rrtmgp-gas-sw-g112.nc',__RC__)
+                     DEFAULT=trim(config_rrtmgp_dir(MAPL))//'rrtmgp-gas-sw-g112.nc',__RC__)
                    ! gas_concs needed only to access required gas names
                    error_msg = gas_concs%init([character(3) :: &
                      'h2o','co2','o3','n2o','co','ch4','o2','n2'])
