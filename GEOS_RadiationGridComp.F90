@@ -743,6 +743,10 @@ subroutine RUN ( GC, IMPORT, EXPORT, CLOCK, RC )
   real :: MLRAD_LW_BLEND_UPPER_HPA
   real :: MLRAD_LW_BLEND_LOWER_HPA
 
+  ! Independent scaling factors for the ML tendencies.
+  real :: MLRAD_SW_SCALE
+  real :: MLRAD_LW_SCALE
+
 ! ---
 
 ! Locals
@@ -816,6 +820,17 @@ subroutine RUN ( GC, IMPORT, EXPORT, CLOCK, RC )
     call MAPL_GetResource(MAPL, MLRAD_LW_BLEND_LOWER_HPA, &
          LABEL="MLRAD_LW_BLEND_LOWER_HPA:", default=0.2, RC=STATUS)
     VERIFY_(STATUS)
+
+    ! Read independent ML radiation scaling controls for GEOS-MLT only.
+    if (GEOS_MLT) then
+       call MAPL_GetResource(MAPL, MLRAD_SW_SCALE, &
+            LABEL="MLRAD_SW_SCALE:", default=1.0, RC=STATUS)
+       VERIFY_(STATUS)
+
+       call MAPL_GetResource(MAPL, MLRAD_LW_SCALE, &
+            LABEL="MLRAD_LW_SCALE:", default=1.0, RC=STATUS)
+       VERIFY_(STATUS)
+    end if
 
 ! Get pointers to exports
 !------------------------
@@ -1034,29 +1049,31 @@ subroutine RUN ( GC, IMPORT, EXPORT, CLOCK, RC )
                 ! Blended GEOS-MLT SW/LW heating rates.
                 ! Avoid 0*NaN at blend endpoints and use ML for invalid
                 ! native heating within the transition region.
+                ! Scale the signed ML contribution only, including fallbacks.
+                ! Keep the raw ML fields unchanged between radiation refreshes.
                 RADSW_BLEND = 0.0
                 RADLW_BLEND = 0.0
 
                 where (WGEOS_SW <= 0.0)
-                   RADSW_BLEND = MLRADSW
+                   RADSW_BLEND = MLRAD_SW_SCALE * MLRADSW
                 elsewhere (WGEOS_SW >= 1.0)
                    RADSW_BLEND = RADSW_GEOS
                 elsewhere (ieee_is_finite(RADSW_GEOS))
                    RADSW_BLEND = WGEOS_SW * RADSW_GEOS + &
-                                 (1.0 - WGEOS_SW) * MLRADSW
+                                 (1.0 - WGEOS_SW) * (MLRAD_SW_SCALE * MLRADSW)
                 elsewhere
-                   RADSW_BLEND = MLRADSW
+                   RADSW_BLEND = MLRAD_SW_SCALE * MLRADSW
                 end where
 
                 where (WGEOS_LW <= 0.0)
-                   RADLW_BLEND = MLRADLW
+                   RADLW_BLEND = MLRAD_LW_SCALE * MLRADLW
                 elsewhere (WGEOS_LW >= 1.0)
                    RADLW_BLEND = RADLW_GEOS
                 elsewhere (ieee_is_finite(RADLW_GEOS))
                    RADLW_BLEND = WGEOS_LW * RADLW_GEOS + &
-                                 (1.0 - WGEOS_LW) * MLRADLW
+                                 (1.0 - WGEOS_LW) * (MLRAD_LW_SCALE * MLRADLW)
                 elsewhere
-                   RADLW_BLEND = MLRADLW
+                   RADLW_BLEND = MLRAD_LW_SCALE * MLRADLW
                 end where
 
                 ! Wherever ML radiation is available, replace a non-finite or
@@ -1067,14 +1084,14 @@ subroutine RUN ( GC, IMPORT, EXPORT, CLOCK, RC )
                        ieee_is_finite(MLRADSW) .and. &
                        (.not. ieee_is_finite(RADSW_GEOS) .or. &
                         abs(RADSW_GEOS) > 1.0))
-                   RADSW_BLEND = MLRADSW
+                   RADSW_BLEND = MLRAD_SW_SCALE * MLRADSW
                 end where
 
                 where (PMID_HPA <= MLRAD_P_BOTTOM_HPA .and. &
                        ieee_is_finite(MLRADLW) .and. &
                        (.not. ieee_is_finite(RADLW_GEOS) .or. &
                         abs(RADLW_GEOS) > 1.0))
-                   RADLW_BLEND = MLRADLW
+                   RADLW_BLEND = MLRAD_LW_SCALE * MLRADLW
                 end where
 
                 if (.not. all(ieee_is_finite(RADSW_BLEND)) .or. &
