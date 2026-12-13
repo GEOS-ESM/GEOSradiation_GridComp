@@ -167,7 +167,7 @@ module GEOS_SolarGridCompMod
 
   use ESMF
   use MAPL
-  use GEOS_ConfigMod, only: jason_on, lugh_on, config_rrtmgp_dir
+  use GEOS_ConfigMod, only: jason_on, config_rrtmgp_dir
   use gFTL_StringVector
 
   ! for RRTMGP
@@ -3015,7 +3015,7 @@ contains
 
     ! Note: We set the default to 100 as that is the default in MAPL_LoadBalance which
     ! would have been used if not passed in
-    call MAPL_GetResource (MAPL, MaxPasses, 'SOLAR_LB_MAX_PASSES:', DEFAULT=merge(10,100,lugh_on(MAPL, 'RAD')), __RC__)
+    call MAPL_GetResource (MAPL, MaxPasses, 'SOLAR_LB_MAX_PASSES:', DEFAULT=merge(100,10,jason_on(MAPL, 'RAD')), __RC__)
 
     ! Use time-varying co2
     call ESMF_ClockGet(CLOCK, currTIME=CURRENTTIME,       __RC__)
