@@ -61,6 +61,7 @@ module GEOS_IrradGridCompMod
    use ESMF
    use MAPL
    use GEOS_UtilsMod
+   use GEOS_ConfigMod, only: jason_on, config_rrtmgp_dir
    use gFTL_StringVector
 
    use rrtmg_lw_rad, only: rrtmg_lw
@@ -1340,7 +1341,7 @@ contains
             ! initialize k-distribution if not already done
             call MAPL_GetResource( &
                  MAPL, k_dist_file, "RRTMGP_GAS_LW:", &
-                 DEFAULT='rrtmgp-gas-lw-g128.nc',_RC)
+                 DEFAULT=trim(config_rrtmgp_dir(MAPL))//'rrtmgp-gas-lw-g128.nc',_RC)
             if (.not. rrtmgp_state%initialized) then
                ! gas_concs needed only to access required gas names
                call MAPL_TimerOn(MAPL,"---RRTMGP_IO_GAS",_RC)
@@ -1639,7 +1640,7 @@ contains
                ! cloud optical properties from cloud physical properties
                call MAPL_GetResource( &
                     MAPL, cloud_optics_file, "RRTMGP_CLOUD_OPTICS_LW:", &
-                    DEFAULT='rrtmgp-clouds-lw.nc', _RC)
+                    DEFAULT=trim(config_rrtmgp_dir(MAPL))//'rrtmgp-clouds-lw.nc', _RC)
                call MAPL_GetResource( &
                     MAPL, cloud_optics_type, "RRTMGP_CLOUD_OPTICS_TYPE_LW:", &
                     DEFAULT='LUT', _RC)
@@ -1919,7 +1920,7 @@ contains
 
             call MAPL_TimerOn(MAPL,"--RRTMG",_RC)
 
-            if (LM > 72) then
+            if (.not. jason_on(MAPL, 'RAD', LM)) then
                call MAPL_GetResource(MAPL,USE_PRECIP_IN_RADIATION,'RRTMGLW_USE_PRECIP_IN_RADIATION:',DEFAULT=.TRUE.,_RC)
             else
                call MAPL_GetResource(MAPL,USE_PRECIP_IN_RADIATION,'RRTMGLW_USE_PRECIP_IN_RADIATION:',DEFAULT=.FALSE.,_RC)
