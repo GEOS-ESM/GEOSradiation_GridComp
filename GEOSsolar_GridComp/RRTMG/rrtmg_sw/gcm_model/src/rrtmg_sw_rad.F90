@@ -59,7 +59,12 @@ module rrtmg_sw_rad
    use rrtmg_sw_spcvmc, only: spcvmc_sw
    use iso_fortran_env, only: error_unit
 
+   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+
    implicit none
+
+   ! GEOS-MLT diagnostic build: disable after the failure is understood.
+   logical, parameter, private :: GEOSMLT_SW_DEBUG = .true.
 
    public :: rrtmg_sw, earth_sun
 
@@ -360,7 +365,75 @@ contains
 
       integer :: pncol
       integer :: STATUS  ! for MAPL error reporting
-      
+      integer :: dbg_col, dbg_k, dbg_band
+      logical :: dbg_bad
+
+      ! Diagnose the actual RRTMG input column before the existing assertions.
+      ! Vertical indices here increase from the surface to the model top.
+      if (GEOSMLT_SW_DEBUG) then
+         do dbg_col = 1,ncol
+            dbg_bad = .not. all(ieee_is_finite(play(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(plev(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(tlay(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(h2ovmr(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(o3vmr(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(co2vmr(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(ch4vmr(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(o2vmr(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(cld(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(ciwp(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(clwp(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(rei(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(rel(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite(zm(dbg_col,:))) .or. &
+                      .not. all(ieee_is_finite([coszen(dbg_col),alat(dbg_col),scon,adjes, &
+                              asdir(dbg_col),asdif(dbg_col),aldir(dbg_col),aldif(dbg_col)]))
+            if (.not. dbg_bad) then
+               dbg_bad = any(play(dbg_col,:) <= 0.) .or. any(tlay(dbg_col,:) <= 0.) .or. &
+                         any(plev(dbg_col,1:nlay) <= plev(dbg_col,2:nlay+1)) .or. &
+                         any(plev(dbg_col,:) < 0.)
+            endif
+            if (iaer == 10) then
+               dbg_bad = dbg_bad .or. .not. all(ieee_is_finite(tauaer(dbg_col,:,:))) .or. &
+                         .not. all(ieee_is_finite(ssaaer(dbg_col,:,:))) .or. &
+                         .not. all(ieee_is_finite(asmaer(dbg_col,:,:)))
+            endif
+            if (dbg_bad) then
+               write(error_unit,*) '[RRTMG_SW_DEBUG] stage=INPUT col,nlay,doy=',dbg_col,nlay,dyofyr
+               write(error_unit,*) '[RRTMG_SW_DEBUG] latitude(rad),coszen,scon,adjes=', &
+                                    alat(dbg_col),coszen(dbg_col),scon,adjes
+               write(error_unit,*) '[RRTMG_SW_DEBUG] albedos=', &
+                                    asdir(dbg_col),asdif(dbg_col),aldir(dbg_col),aldif(dbg_col)
+               write(error_unit,*) 'k p_bot(hPa) p_top(hPa) p_mid(hPa) T(K) H2O O3 CO2 CH4 O2'
+               do dbg_k = 1,nlay
+                  write(error_unit,'(I5,9(1X,ES15.7))') dbg_k,plev(dbg_col,dbg_k), &
+                       plev(dbg_col,dbg_k+1),play(dbg_col,dbg_k),tlay(dbg_col,dbg_k), &
+                       h2ovmr(dbg_col,dbg_k),o3vmr(dbg_col,dbg_k),co2vmr(dbg_col,dbg_k), &
+                       ch4vmr(dbg_col,dbg_k),o2vmr(dbg_col,dbg_k)
+               enddo
+               write(error_unit,*) 'k cloud_frac ice_wp liq_wp ice_radius liq_radius height(m)'
+               do dbg_k = 1,nlay
+                  write(error_unit,'(I5,6(1X,ES15.7))') dbg_k,cld(dbg_col,dbg_k),ciwp(dbg_col,dbg_k), &
+                       clwp(dbg_col,dbg_k),rei(dbg_col,dbg_k),rel(dbg_col,dbg_k),zm(dbg_col,dbg_k)
+               enddo
+               if (iaer == 10) then
+                  do dbg_band = 1,nbndsw
+                     do dbg_k = 1,nlay
+                        if (.not. all(ieee_is_finite([tauaer(dbg_col,dbg_k,dbg_band), &
+                              ssaaer(dbg_col,dbg_k,dbg_band),asmaer(dbg_col,dbg_k,dbg_band)]))) then
+                           write(error_unit,*) 'bad aerosol k,band,tau,ssa,asm=',dbg_k,dbg_band, &
+                              tauaer(dbg_col,dbg_k,dbg_band),ssaaer(dbg_col,dbg_k,dbg_band), &
+                              asmaer(dbg_col,dbg_k,dbg_band)
+                        endif
+                     enddo
+                  enddo
+               endif
+               flush(error_unit)
+               error stop 'RRTMG SW debug: invalid input column'
+            endif
+         enddo
+      endif
+
       ! ASSERTs to catch unphysical or invalid inputs
       _ASSERT(all(play   >= 0.), 'negative values in input:   play')
       _ASSERT(all(plev   >= 0.), 'negative values in input:   plev')
@@ -1386,6 +1459,29 @@ contains
                   end do
                end do
 
+               ! Inspect the converted molecular column amounts before SETCOEF.
+               if (GEOSMLT_SW_DEBUG) then
+                  do icol = 1,ncol
+                     do ilay = 1,nlay
+                        if (.not. all(ieee_is_finite([coldry(ilay,icol),colh2o(ilay,icol), &
+                            colco2(ilay,icol),colo3(ilay,icol),colch4(ilay,icol),colo2(ilay,icol)]))) then
+                           if (cc == 1) then
+                              gicol = gicol_clr(icol+cols-1)
+                           else
+                              gicol = gicol_cld(icol+cols-1)
+                           endif
+                           write(error_unit,*) '[RRTMG_SW_DEBUG] stage=GAS_COLUMN col,k,cc,doy=',gicol,ilay,cc,dyofyr
+                           write(error_unit,*) 'lat(rad),coszen,p_bot,p_top,T,H2O VMR=',galat(gicol),gcoszen(gicol), &
+                              plev(ilay,icol),plev(ilay+1,icol),tlay(ilay,icol),gh2ovmr(gicol,ilay)
+                           write(error_unit,*) 'coldry,H2O,CO2,O3,CH4,O2=',coldry(ilay,icol),colh2o(ilay,icol), &
+                              colco2(ilay,icol),colo3(ilay,icol),colch4(ilay,icol),colo2(ilay,icol)
+                           flush(error_unit)
+                           error stop 'RRTMG SW debug: nonfinite molecular column amount'
+                        endif
+                     enddo
+                  enddo
+               endif
+
                ! We have separate loops here because MAPL profiling
                ! timers must be called on all branches and all processes
                ! and we do not want the timers in the if-block
@@ -1439,6 +1535,34 @@ contains
                   laytrop, jp, jt, jt1, fac00, fac01, fac10, fac11, &
                   selffac, selffrac, indself, forfac, forfrac, indfor)
                call MAPL_TimerOff(MAPL,"---RRTMG_SETCOEF",__RC__)
+
+               ! Check interpolation weights and gas columns before the solver.
+               if (GEOSMLT_SW_DEBUG) then
+                  do icol = 1,ncol
+                     do ilay = 1,nlay
+                        if (.not. all(ieee_is_finite([fac00(ilay,icol),fac01(ilay,icol), &
+                            fac10(ilay,icol),fac11(ilay,icol),selffac(ilay,icol),selffrac(ilay,icol), &
+                            forfac(ilay,icol),forfrac(ilay,icol),colmol(ilay,icol)]))) then
+                           if (cc == 1) then
+                              gicol = gicol_clr(icol+cols-1)
+                           else
+                              gicol = gicol_cld(icol+cols-1)
+                           endif
+                           write(error_unit,*) '[RRTMG_SW_DEBUG] stage=SETCOEF col,k,cc,doy=',gicol,ilay,cc,dyofyr
+                           write(error_unit,*) 'lat(rad),p,T,coldry=',galat(gicol),play(ilay,icol), &
+                              tlay(ilay,icol),coldry(ilay,icol)
+                           write(error_unit,*) 'jp,jt,jt1,laytrop=',jp(ilay,icol),jt(ilay,icol), &
+                              jt1(ilay,icol),laytrop(icol)
+                           write(error_unit,*) 'fac00,fac01,fac10,fac11=',fac00(ilay,icol),fac01(ilay,icol), &
+                              fac10(ilay,icol),fac11(ilay,icol)
+                           write(error_unit,*) 'selffac,selffrac,forfac,forfrac,colmol=',selffac(ilay,icol), &
+                              selffrac(ilay,icol),forfac(ilay,icol),forfrac(ilay,icol),colmol(ilay,icol)
+                           flush(error_unit)
+                           error stop 'RRTMG SW debug: nonfinite SETCOEF output'
+                        endif
+                     enddo
+                  enddo
+               endif
 
                ! compute sw radiative fluxes
                call spcvmc_sw(MAPL, &
@@ -1506,6 +1630,38 @@ contains
 
                   do_drfband, zdrband, zdfband, &
                   __RC__)
+
+               ! Test the raw solver output before partition copying or normalization.
+               if (GEOSMLT_SW_DEBUG) then
+                  do icol = 1,ncol
+                     if (.not. all(ieee_is_finite(zbbfu(:,icol))) .or. &
+                         .not. all(ieee_is_finite(zbbfd(:,icol))) .or. &
+                         .not. all(ieee_is_finite(zbbcu(:,icol))) .or. &
+                         .not. all(ieee_is_finite(zbbcd(:,icol)))) then
+                        if (cc == 1) then
+                           gicol = gicol_clr(icol+cols-1)
+                        else
+                           gicol = gicol_cld(icol+cols-1)
+                        endif
+                        write(error_unit,*) '[RRTMG_SW_DEBUG] stage=SPCVMC col,partition,cc,doy=',gicol,ipart,cc,dyofyr
+                        write(error_unit,*) 'nlay,lat(rad),coszen,solver_coszen=',nlay,galat(gicol), &
+                             gcoszen(gicol),cossza(icol)
+                        write(error_unit,*) 'k p_mid(hPa) T(K) H2O O3 jp jt jt1'
+                        do ilay = 1,nlay
+                           write(error_unit,'(I5,4(1X,ES15.7),3(1X,I5))') ilay,play(ilay,icol), &
+                                tlay(ilay,icol),gh2ovmr(gicol,ilay),go3vmr(gicol,ilay), &
+                                jp(ilay,icol),jt(ilay,icol),jt1(ilay,icol)
+                        enddo
+                        write(error_unit,*) 'interface p(hPa) all_up all_down clear_up clear_down (W/m2)'
+                        do ilev = 1,nlay+1
+                           write(error_unit,'(I5,5(1X,ES15.7))') ilev,plev(ilev,icol), &
+                                zbbfu(ilev,icol),zbbfd(ilev,icol),zbbcu(ilev,icol),zbbcd(ilev,icol)
+                        enddo
+                        flush(error_unit)
+                        error stop 'RRTMG SW debug: nonfinite SPCVMC flux'
+                     endif
+                  enddo
+               endif
 
                ! Copy out up and down, clear- and all-sky fluxes to output arrays.
                ! Vertical indexing goes from bottom to top; reverse here for GCM if necessary.
@@ -1795,6 +1951,27 @@ contains
             end do
          end if
 
+      endif
+
+      ! Distinguish normalized-flux failures from raw solver failures.
+      if (GEOSMLT_SW_DEBUG .and. normFlx == 1) then
+         do gicol = 1,gncol
+            if (.not. all(ieee_is_finite(swdflx_at_top(gicol:gicol))) .or. &
+                .not. all(ieee_is_finite(swuflx(gicol,:))) .or. &
+                .not. all(ieee_is_finite(swdflx(gicol,:))) .or. &
+                .not. all(ieee_is_finite(swuflxc(gicol,:))) .or. &
+                .not. all(ieee_is_finite(swdflxc(gicol,:)))) then
+               write(error_unit,*) '[RRTMG_SW_DEBUG] stage=NORMALIZATION col,nlay,doy=',gicol,nlay,dyofyr
+               write(error_unit,*) 'lat(rad),coszen,normalization denominator=', &
+                                    galat(gicol),gcoszen(gicol),swdflx_at_top(gicol)
+               do ilev = 1,nlay+1
+                  write(error_unit,'(I5,5(1X,ES15.7))') ilev,gplev(gicol,ilev), &
+                     swuflx(gicol,ilev),swdflx(gicol,ilev),swuflxc(gicol,ilev),swdflxc(gicol,ilev)
+               enddo
+               flush(error_unit)
+               error stop 'RRTMG SW debug: nonfinite normalized flux'
+            endif
+         enddo
       endif
 
       _RETURN(_SUCCESS)

@@ -6612,6 +6612,22 @@ contains
 
             print *, '[RRTMG_SW_CUTOFF] Nonfinite SW flux after reconstruction'
             print *, '[RRTMG_SW_CUTOFF] LM, LM_RAD=', LM, LM_RAD
+            print *, '[RRTMG_SW_DEBUG] stage=RECONSTRUCTION cutoff(hPa)=',RRTMG_SW_TOP_PRESSURE_HPA
+            do K_RAD = 1,NCOL
+               if (.not. all(ieee_is_finite(SWUFLX(K_RAD,:))) .or. &
+                   .not. all(ieee_is_finite(SWDFLX(K_RAD,:))) .or. &
+                   .not. all(ieee_is_finite(SWUFLXC(K_RAD,:))) .or. &
+                   .not. all(ieee_is_finite(SWDFLXC(K_RAD,:)))) then
+                  print *, '[RRTMG_SW_DEBUG] packed col,Ig,Jg,lat(rad),coszen=', &
+                       K_RAD,Ig1D(K_RAD),Jg1D(K_RAD),ALAT(K_RAD),ZT(K_RAD)
+                  print *, '[RRTMG_SW_DEBUG] effective top(hPa)=',PLE_R(K_RAD,LM_RAD+1)
+                  print *, 'SWUFLX=',SWUFLX(K_RAD,:)
+                  print *, 'SWDFLX=',SWDFLX(K_RAD,:)
+                  print *, 'SWUFLXC=',SWUFLXC(K_RAD,:)
+                  print *, 'SWDFLXC=',SWDFLXC(K_RAD,:)
+                  exit
+               endif
+            enddo
 
             error stop 'RRTMG SW: nonfinite reduced-column flux'
          endif
